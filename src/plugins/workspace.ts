@@ -18,6 +18,7 @@ export const workspacePlugin: Plugin = {
     const html = () => ctx.tryGet<HtmlService>("html");
 
     let loading = false;
+    let pristine = "";
     const workspace: WorkspaceService = {
       format: "markdown",
       view: "wysiwyg",
@@ -41,6 +42,7 @@ export const workspacePlugin: Plugin = {
         workspace.filePath = filePath;
         workspace.view = "wysiwyg";
         workspace.dirty = false;
+        pristine = content;
         ui.source.value = content;
         showWysiwyg(content);
         refreshChrome();
@@ -79,25 +81,27 @@ export const workspacePlugin: Plugin = {
         });
       },
       async save() {
-        const content = await collectContent();
+        const content = workspace.dirty ? await collectContent() : pristine;
         if (!workspace.filePath) {
           await workspace.saveAs();
           return;
         }
         await host.writeFile(workspace.filePath, content);
+        pristine = content;
         workspace.dirty = false;
         refreshChrome();
         ui.toast("已保存");
         ctx.emit("document/save", workspace.filePath);
       },
       async saveAs() {
-        const content = await collectContent();
+        const content = workspace.dirty ? await collectContent() : pristine;
         const path = await host.saveDialog(workspace.fileName);
         if (!path) return;
         await host.writeFile(path, content);
         workspace.filePath = path;
         workspace.fileName = path.split(/[\\/]/).at(-1) || workspace.fileName;
         workspace.format = detectFormat(workspace.fileName) ?? workspace.format;
+        pristine = content;
         workspace.dirty = false;
         await host.addRecent(path);
         refreshChrome();

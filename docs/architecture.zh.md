@@ -52,6 +52,8 @@ tinyEditor 保留这些规则，但把实现收成一个很小的内核（`src/k
 ## 性能
 
 - 启动时不加载 Mermaid 和 PlantUML，只有文档里出现图表才加载本地渲染器
+- PlantUML 标准库放在本地 `plantuml/stdlib`，本地 `!include` 相对当前文档读取
+- HTML 编辑时把脚本和内联事件改成惰性形式，保存时再还原；未修改则写回原文件
 - 正常使用不发起外网请求
 - 图表渲染防抖，并按源码缓存 SVG
 - 代码高亮使用 lowlight 的 common 语言集

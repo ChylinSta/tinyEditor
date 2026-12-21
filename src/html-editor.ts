@@ -1,5 +1,5 @@
-import { parseHtmlDocument, serializeHtmlDocument } from "./html-document";
-import { sanitizeHtmlForEditing, stripEditorChrome } from "./sanitize";
+import { extractBodyInner, htmlEditingView, replaceBodyInnerPreserving, restoreHtmlAfterEditing } from "./html-preserve";
+import { stripEditorChrome } from "./sanitize";
 
 const CHROME_STYLE = `
   html, body { min-height: 100%; }
@@ -10,6 +10,7 @@ const CHROME_STYLE = `
 export class HtmlEditor {
   readonly iframe: HTMLIFrameElement;
   private original = "";
+  private baselineBody = "";
   private pending: string | null = null;
   private onUpdate: () => void;
 
@@ -23,19 +24,25 @@ export class HtmlEditor {
   load(source: string): void {
     this.original = source;
     this.pending = source;
-    this.iframe.srcdoc = sanitizeHtmlForEditing(source);
+    this.iframe.srcdoc = htmlEditingView(source);
   }
 
   getDocumentHtml(): string {
     const doc = this.doc();
     if (!doc) return this.original;
     stripEditorChrome(doc);
-    const parts = parseHtmlDocument(this.original);
-    parts.bodyInner = doc.body.innerHTML;
-    parts.bodyAttrs = serializeBodyAttrs(doc.body);
-    const html = serializeHtmlDocument(parts);
-    this.original = html;
-    return html;
+    const restoredBody = restoreHtmlAfterEditing(doc.body.innerHTML);
+    if (normalizeHtml(restoredBody) === normalizeHtml(this.baselineBody)) {
+      return this.original;
+    }
+    const originalBody = extractBodyInner(this.original);
+    if (originalBody !== null && normalizeHtml(restoredBody) === normalizeHtml(originalBody)) {
+      return this.original;
+    }
+    const next = replaceBodyInnerPreserving(this.original, restoredBody);
+    this.original = next;
+    this.baselineBody = restoredBody;
+    return next;
   }
 
   getBodyText(): string {
@@ -95,6 +102,7 @@ export class HtmlEditor {
     doc.body.spellcheck = true;
     doc.addEventListener("input", () => this.onUpdate());
     doc.addEventListener("keyup", () => this.onUpdate());
+    this.baselineBody = restoreHtmlAfterEditing(doc.body.innerHTML);
     if (this.pending !== null) this.pending = null;
   }
 
@@ -103,11 +111,6 @@ export class HtmlEditor {
   }
 }
 
-function serializeBodyAttrs(body: HTMLElement): string {
-  const attrs = [...body.attributes].filter((attr) => {
-    const name = attr.name.toLowerCase();
-    return name !== "contenteditable" && name !== "spellcheck" && !name.startsWith("data-tinyeditor");
-  });
-  if (!attrs.length) return "";
-  return attrs.map((attr) => ` ${attr.name}="${attr.value.replaceAll('"', "&quot;")}"`).join("");
+function normalizeHtml(value: string): string {
+  return value.replace(/\s+/g, " ").trim();
 }

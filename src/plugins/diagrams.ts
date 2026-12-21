@@ -9,7 +9,7 @@ const diagramKey = new PluginKey("tinyeditor-diagrams");
 
 export const diagramsPlugin: Plugin = {
   name: "diagrams",
-  inject: ["workspace"],
+  inject: ["workspace", "host"],
   apply(ctx, pluginConfig) {
     const workspace = ctx.get<WorkspaceService>("workspace");
     const markdown = () => ctx.tryGet<MarkdownService>("markdown");
@@ -37,8 +37,10 @@ export const diagramsPlugin: Plugin = {
       service.register({ language: "mermaid", render: (code) => renderMermaid(code) });
     }
     if (pluginConfig.plantuml !== false) {
-      service.register({ language: "plantuml", render: (code) => renderPlantuml(code) });
-      service.register({ language: "puml", render: (code) => renderPlantuml(code) });
+      const host = ctx.tryGet<{ readFile(path: string): Promise<string> }>("host");
+      const render = (code: string) => renderPlantuml(code, { docPath: workspace.filePath, readFile: host?.readFile.bind(host) });
+      service.register({ language: "plantuml", render });
+      service.register({ language: "puml", render });
     }
 
     ctx.provide("diagrams", service);

@@ -6,3 +6,4 @@ coverage
 .vite
 release
 public/plantuml
+vendor/plantuml-stdlib

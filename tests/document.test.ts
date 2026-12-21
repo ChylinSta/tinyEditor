@@ -22,7 +22,7 @@ describe("documents", () => {
     expect(next).toContain("<title>示例</title>");
   });
 
-  it("strips scripts from html editing view", () => {
+  it("still sanitizes untrusted html fragments when asked", () => {
     const clean = sanitizeHtmlForEditing(`<!DOCTYPE html><html><body><script>alert(1)</script><p onclick="x()">ok</p></body></html>`);
     expect(clean).not.toContain("<script>");
     expect(clean).not.toContain("onclick");

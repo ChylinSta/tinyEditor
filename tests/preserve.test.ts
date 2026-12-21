@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import { extractBodyInner, neutralizeHtmlForEditing, replaceBodyInnerPreserving, restoreHtmlAfterEditing } from "../src/html-preserve";
+import { findRemoteIncludes, resolveLocalInclude } from "../src/plantuml-includes";
+
+const SAMPLE = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>保留脚本</title>
+  <script>window.__fromHead = true;</script>
+</head>
+<body>
+  <h1 onclick="window.__clicked = true">标题</h1>
+  <p>原文</p>
+  <script>window.__fromBody = true;</script>
+</body>
+</html>
+`;
+
+describe("html preserve", () => {
+  it("neutralizes scripts and handlers, then restores them", () => {
+    const neutralized = neutralizeHtmlForEditing(SAMPLE);
+    expect(neutralized).toContain('type="application/x-tinyeditor-inert"');
+    expect(neutralized).toContain("data-tinyeditor-onclick");
+    expect(neutralized).not.toContain("<script>window.__fromHead");
+    const restored = restoreHtmlAfterEditing(neutralized);
+    expect(restored).toContain("<script>window.__fromHead = true;</script>");
+    expect(restored).toContain('onclick="window.__clicked = true"');
+    expect(restored).toContain("<script>window.__fromBody = true;</script>");
+  });
+
+  it("replaces only the body and keeps the original head markup", () => {
+    const next = replaceBodyInnerPreserving(SAMPLE, "\n  <p>已编辑</p>\n  ");
+    expect(next).toContain("<script>window.__fromHead = true;</script>");
+    expect(next).toContain("<p>已编辑</p>");
+    expect(next).toContain('<html lang="zh-CN">');
+    expect(extractBodyInner(SAMPLE)).toContain("window.__fromBody");
+  });
+});
+
+describe("plantuml includes", () => {
+  it("detects remote includes and resolves local paths from the document", () => {
+    expect(findRemoteIncludes("!include https://example.com/a.puml")).toEqual(["https://example.com/a.puml"]);
+    expect(resolveLocalInclude("/docs/note.md", null, "styles/common.puml")).toBe("/docs/styles/common.puml");
+    expect(resolveLocalInclude("/docs/note.md", "/docs/styles/common.puml", "../theme.puml")).toBe("/docs/theme.puml");
+  });
+});
