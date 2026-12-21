@@ -1,0 +1,91 @@
+export interface RecentFile {
+  path: string;
+  name: string;
+  openedAt: number;
+}
+
+export interface UserPluginInfo {
+  id: string;
+  name: string;
+  source: string;
+}
+
+export interface DesktopHost {
+  isDesktop: boolean;
+  openDialog(): Promise<{ path: string; name: string; content: string } | null>;
+  saveDialog(defaultName: string): Promise<string | null>;
+  readFile(path: string): Promise<string>;
+  writeFile(path: string, content: string): Promise<void>;
+  readBinary(path: string): Promise<string>;
+  writeAsset(docPath: string | null, fileName: string, dataUrl: string, mode: "assets" | "beside"): Promise<string>;
+  recent(): Promise<RecentFile[]>;
+  addRecent(path: string): Promise<RecentFile[]>;
+  readUserConfig(): Promise<string>;
+  writeUserConfig(text: string): Promise<void>;
+  listUserPlugins(): Promise<UserPluginInfo[]>;
+  openPath(path: string): Promise<{ path: string; name: string; content: string }>;
+  onOpenPath(listener: (path: string) => void): void;
+  onMenuCommand?(listener: (command: string) => void): void;
+  setTitle(title: string): Promise<void>;
+  pendingFile?(): Promise<string | null>;
+}
+
+declare global {
+  interface Window {
+    tinyeditor?: DesktopHost;
+  }
+}
+
+export function createBrowserHost(): DesktopHost {
+  return {
+    isDesktop: false,
+    async openDialog() {
+      return null;
+    },
+    async saveDialog() {
+      return null;
+    },
+    async readFile() {
+      throw new Error("浏览器模式无法读取本地路径");
+    },
+    async writeFile() {
+      throw new Error("浏览器模式无法写入本地路径");
+    },
+    async readBinary() {
+      throw new Error("浏览器模式无法读取本地图片");
+    },
+    async writeAsset(_docPath, fileName, dataUrl) {
+      return dataUrl || fileName;
+    },
+    async recent() {
+      return [];
+    },
+    async addRecent() {
+      return [];
+    },
+    async readUserConfig() {
+      return localStorage.getItem("tinyeditor:config") ?? "";
+    },
+    async writeUserConfig(text: string) {
+      localStorage.setItem("tinyeditor:config", text);
+    },
+    async listUserPlugins() {
+      return [];
+    },
+    async openPath() {
+      throw new Error("浏览器模式无法按路径打开");
+    },
+    onOpenPath() {},
+    onMenuCommand() {},
+    async setTitle(title: string) {
+      document.title = title;
+    },
+    async pendingFile() {
+      return null;
+    },
+  };
+}
+
+export function getHost(): DesktopHost {
+  return window.tinyeditor ?? createBrowserHost();
+}

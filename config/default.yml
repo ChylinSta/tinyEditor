@@ -1,0 +1,37 @@
+theme: light
+imageFolder: assets
+plantumlServer: https://www.plantuml.com/plantuml
+plugins:
+  - id: host
+    plugin: host
+  - id: theme
+    plugin: theme
+  - id: keys
+    plugin: keys
+  - id: commands
+    plugin: commands
+  - id: shell
+    plugin: shell
+  - id: markdown
+    plugin: markdown
+  - id: html
+    plugin: html
+  - id: workspace
+    plugin: workspace
+  - id: source
+    plugin: source
+  - id: toolbar
+    plugin: toolbar
+  - id: images
+    plugin: images
+  - id: diagrams
+    plugin: diagrams
+    config:
+      mermaid: true
+      plantuml: true
+  - id: find
+    plugin: find
+  - id: export
+    plugin: export
+  - id: settings
+    plugin: settings

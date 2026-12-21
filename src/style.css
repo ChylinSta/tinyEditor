@@ -1,0 +1,130 @@
+:root {
+  --bg: #f6f5f2;
+  --page: #ffffff;
+  --text: #2c2c2c;
+  --muted: #6b6b6b;
+  --line: #e6e2da;
+  --accent: #2f6fed;
+  --code: #f4f1ea;
+  color: var(--text);
+  font-family: "PingFang SC", "Noto Sans SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body, #app { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
+button, input, select, textarea { font: inherit; }
+button {
+  border: 1px solid var(--line);
+  background: var(--page);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+button:hover { border-color: var(--accent); }
+.hidden { display: none !important; }
+
+.te-shell { height: 100%; display: grid; grid-template-rows: auto auto 1fr auto; }
+.te-titlebar, .te-toolbar, .te-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  background: color-mix(in srgb, var(--page) 88%, var(--bg));
+  border-bottom: 1px solid var(--line);
+}
+.te-status { border-bottom: 0; border-top: 1px solid var(--line); justify-content: space-between; color: var(--muted); font-size: 12px; }
+.te-brand { font-weight: 700; letter-spacing: 0.02em; }
+.te-title { flex: 1; color: var(--muted); }
+.te-title-actions, .te-toolbar { flex-wrap: wrap; }
+.te-toolbar { min-height: 42px; }
+
+.te-main { overflow: auto; padding: 28px 16px 48px; }
+.te-page {
+  max-width: 860px;
+  min-height: calc(100% - 8px);
+  margin: 0 auto;
+  background: var(--page);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.04);
+  padding: 36px 48px 64px;
+}
+.te-editor, .te-prose, .te-source, .te-html-frame { width: 100%; min-height: 62vh; }
+.te-source {
+  border: 0;
+  resize: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-family: "SFMono-Regular", Consolas, Menlo, monospace;
+  line-height: 1.6;
+}
+.te-html-frame { border: 0; background: white; min-height: 70vh; }
+
+.te-prose { outline: none; line-height: 1.75; font-size: 16px; }
+.te-prose h1, .te-prose h2, .te-prose h3 { line-height: 1.3; }
+.te-prose h1 { font-size: 2em; border-bottom: 1px solid var(--line); padding-bottom: 0.25em; }
+.te-prose blockquote { margin: 1em 0; padding: 0.1em 1em; color: var(--muted); border-left: 4px solid var(--line); }
+.te-prose code { background: var(--code); padding: 0.1em 0.35em; border-radius: 4px; font-size: 0.92em; }
+.te-prose pre { background: var(--code); padding: 12px 14px; border-radius: 8px; overflow: auto; }
+.te-prose pre code { background: none; padding: 0; }
+.te-prose table { border-collapse: collapse; width: 100%; }
+.te-prose th, .te-prose td { border: 1px solid var(--line); padding: 6px 8px; }
+.te-prose img, .te-image { max-width: 100%; }
+.te-prose ul[data-type="taskList"] { list-style: none; padding-left: 0; }
+.te-prose ul[data-type="taskList"] li { display: flex; gap: 8px; }
+.te-prose p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: #b0aaa0;
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+.te-diagram { margin: 8px 0 16px; padding: 8px; overflow: auto; cursor: pointer; }
+.te-diagram-hidden, .te-diagram-source { display: none; }
+.te-diagram-source.te-diagram-editing { display: block; }
+.te-find {
+  position: fixed;
+  top: 88px;
+  right: 24px;
+  display: flex;
+  gap: 6px;
+  padding: 8px;
+  background: var(--page);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.08);
+}
+.te-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.28);
+  display: grid;
+  place-items: center;
+}
+.te-dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  background: var(--page);
+  color: var(--text);
+  border-radius: 12px;
+  padding: 20px;
+  display: grid;
+  gap: 12px;
+}
+.te-dialog label, .te-dialog fieldset { display: grid; gap: 6px; }
+.te-dialog textarea, .te-dialog select, .te-dialog input[type="text"], .te-find input {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 8px;
+  background: var(--bg);
+  color: var(--text);
+}
+.te-check { display: flex !important; align-items: center; gap: 8px; }
+.te-recent { display: grid; gap: 6px; }
+.te-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.te-boot-error { padding: 24px; color: #a33; }

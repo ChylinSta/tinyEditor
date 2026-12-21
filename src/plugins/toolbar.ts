@@ -1,0 +1,84 @@
+import type { Plugin } from "../kernel";
+import type { HtmlService, MarkdownService, UiService, WorkspaceService } from "../services";
+
+export const toolbarPlugin: Plugin = {
+  name: "toolbar",
+  inject: ["ui", "workspace", "markdown", "html"],
+  apply(ctx) {
+    const ui = ctx.get<UiService>("ui");
+    const workspace = ctx.get<WorkspaceService>("workspace");
+    const markdown = ctx.get<MarkdownService>("markdown");
+    const html = ctx.get<HtmlService>("html");
+
+    const buttons: { id: string; label: string; run: () => void }[] = [
+      { id: "h1", label: "标题", run: () => runFormat("h1") },
+      { id: "bold", label: "粗体", run: () => runFormat("bold") },
+      { id: "italic", label: "斜体", run: () => runFormat("italic") },
+      { id: "strike", label: "删除线", run: () => runFormat("strike") },
+      { id: "code", label: "代码", run: () => runFormat("code") },
+      { id: "quote", label: "引用", run: () => runFormat("quote") },
+      { id: "ul", label: "列表", run: () => runFormat("ul") },
+      { id: "ol", label: "编号", run: () => runFormat("ol") },
+      { id: "task", label: "任务", run: () => runFormat("task") },
+      { id: "table", label: "表格", run: () => runFormat("table") },
+      { id: "link", label: "链接", run: () => runFormat("link") },
+      { id: "image", label: "图片", run: () => ctx.emit("image/pick") },
+      { id: "hr", label: "分割线", run: () => runFormat("hr") },
+      { id: "diagram", label: "图表", run: () => ctx.emit("diagram/insert") },
+    ];
+
+    ui.toolbar.innerHTML = buttons.map((button) => `<button data-tool="${button.id}">${button.label}</button>`).join("");
+    ui.toolbar.querySelectorAll<HTMLButtonElement>("button").forEach((button) => {
+      button.addEventListener("mousedown", (event) => event.preventDefault());
+      button.addEventListener("click", () => {
+        buttons.find((item) => item.id === button.dataset.tool)?.run();
+      });
+    });
+
+    function runFormat(kind: string) {
+      if (workspace.view === "source") return;
+      if (workspace.format === "html") {
+        runHtml(kind);
+        return;
+      }
+      const editor = markdown.editor;
+      if (!editor) return;
+      const chain = editor.chain().focus();
+      if (kind === "h1") chain.toggleHeading({ level: 1 }).run();
+      if (kind === "bold") chain.toggleBold().run();
+      if (kind === "italic") chain.toggleItalic().run();
+      if (kind === "strike") chain.toggleStrike().run();
+      if (kind === "code") chain.toggleCode().run();
+      if (kind === "quote") chain.toggleBlockquote().run();
+      if (kind === "ul") chain.toggleBulletList().run();
+      if (kind === "ol") chain.toggleOrderedList().run();
+      if (kind === "task") chain.toggleTaskList().run();
+      if (kind === "table") chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
+      if (kind === "hr") chain.setHorizontalRule().run();
+      if (kind === "link") {
+        const href = window.prompt("链接地址", "https://");
+        if (href) chain.setLink({ href }).run();
+      }
+    }
+
+    function runHtml(kind: string) {
+      const editor = html.editor;
+      if (!editor) return;
+      if (kind === "h1") editor.exec("formatBlock", "h1");
+      if (kind === "bold") editor.exec("bold");
+      if (kind === "italic") editor.exec("italic");
+      if (kind === "strike") editor.exec("strikeThrough");
+      if (kind === "ul") editor.exec("insertUnorderedList");
+      if (kind === "ol") editor.exec("insertOrderedList");
+      if (kind === "hr") editor.exec("insertHorizontalRule");
+      if (kind === "table") editor.insertTable();
+      if (kind === "quote") editor.insertHtml("<blockquote><p>引用</p></blockquote>");
+      if (kind === "code") editor.insertHtml("<pre><code>code</code></pre>");
+      if (kind === "task") editor.insertHtml('<p><input type="checkbox" /> 任务</p>');
+      if (kind === "link") {
+        const href = window.prompt("链接地址", "https://");
+        if (href) editor.exec("createLink", href);
+      }
+    }
+  },
+};
