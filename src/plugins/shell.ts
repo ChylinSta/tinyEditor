@@ -22,6 +22,7 @@ export const shellPlugin: Plugin = {
             <button data-cmd="toHtml">HTML</button>
             <button data-cmd="toMarkdown">Markdown</button>
             <button data-cmd="source">源码</button>
+            <button data-cmd="plugins">插件</button>
             <button data-cmd="settings">设置</button>
           </div>
         </header>

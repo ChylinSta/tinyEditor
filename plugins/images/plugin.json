@@ -1,0 +1,7 @@
+{
+  "id": "images",
+  "name": "图片",
+  "version": "0.1.0",
+  "description": "粘贴、拖入并保存本地图片",
+  "builtin": "images"
+}

@@ -6,15 +6,17 @@
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --port 5173",
-    "electron:dev": "node scripts/dev.mjs",
-    "build": "tsc --noEmit && vite build",
+    "postinstall": "node scripts/copy-plantuml.mjs",
+    "dev": "node scripts/copy-plantuml.mjs && vite --host 127.0.0.1 --port 5173",
+    "electron:dev": "node scripts/copy-plantuml.mjs && node scripts/dev.mjs",
+    "build": "node scripts/copy-plantuml.mjs && tsc --noEmit && vite build",
     "start": "electron .",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@plantuml/core": "^1.2026.10",
     "@tiptap/core": "^3.35.3",
     "@tiptap/extension-code-block-lowlight": "^3.35.3",
     "@tiptap/extension-image": "^3.35.3",

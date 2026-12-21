@@ -1,0 +1,7 @@
+{
+  "id": "find",
+  "name": "查找",
+  "version": "0.1.0",
+  "description": "在文档中查找文本",
+  "builtin": "find"
+}

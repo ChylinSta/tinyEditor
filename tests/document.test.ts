@@ -3,7 +3,8 @@ import { countWords, markdownHtmlDocument } from "../src/export";
 import { detectFormat, ensureExtension } from "../src/files";
 import { createEmptyHtmlDocument, parseHtmlDocument, replaceBodyInner } from "../src/html-document";
 import { sanitizeHtmlForEditing } from "../src/sanitize";
-import { encodePlantuml, isDiagramLanguage } from "../src/diagrams";
+import { isDiagramLanguage, normalizePlantuml } from "../src/diagrams";
+import { parsePluginManifest } from "../src/plugin-manifest";
 
 describe("documents", () => {
   it("detects markdown and html files", () => {
@@ -34,8 +35,15 @@ describe("documents", () => {
     expect(countWords("你好 world")).toBe(3);
   });
 
-  it("encodes plantuml and recognizes diagram languages", () => {
+  it("normalizes plantuml and recognizes diagram languages", () => {
     expect(isDiagramLanguage("mermaid")).toBe(true);
-    expect(encodePlantuml("A->B").length).toBeGreaterThan(2);
+    expect(normalizePlantuml("Alice -> Bob")).toContain("@startuml");
+    expect(normalizePlantuml("@startuml\nA -> B\n@enduml")).toContain("@enduml");
+  });
+
+  it("parses plugin manifests", () => {
+    const manifest = parsePluginManifest(`{"name":"Markdown","builtin":"markdown"}`, "markdown");
+    expect(manifest.id).toBe("markdown");
+    expect(manifest.builtin).toBe("markdown");
   });
 });

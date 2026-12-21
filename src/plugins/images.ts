@@ -5,12 +5,12 @@ import type { HtmlService, MarkdownService, UiService, WorkspaceService } from "
 
 export const imagesPlugin: Plugin = {
   name: "images",
-  inject: ["ui", "workspace", "markdown", "html", "host"],
+  inject: ["ui", "workspace", "host"],
   apply(ctx) {
     const ui = ctx.get<UiService>("ui");
     const workspace = ctx.get<WorkspaceService>("workspace");
-    const markdown = ctx.get<MarkdownService>("markdown");
-    const html = ctx.get<HtmlService>("html");
+    const markdown = () => ctx.tryGet<MarkdownService>("markdown");
+    const html = () => ctx.tryGet<HtmlService>("html");
     const host = ctx.get<DesktopHost>("host");
     const config = ctx.get<AppConfig>("config");
 
@@ -19,9 +19,9 @@ export const imagesPlugin: Plugin = {
       const dataUrl = await readAsDataUrl(file);
       const src = await host.writeAsset(workspace.filePath, file.name || `image-${Date.now()}.png`, dataUrl, config.imageFolder);
       if (workspace.format === "html") {
-        html.editor?.insertHtml(`<img src="${src}" alt="${file.name}" />`);
+        html()?.editor?.insertHtml(`<img src="${src}" alt="${file.name}" />`);
       } else {
-        markdown.editor?.chain().focus().setImage({ src, alt: file.name }).run();
+        markdown()?.editor?.chain().focus().setImage({ src, alt: file.name }).run();
       }
       ui.toast("已插入图片");
     };
@@ -77,7 +77,8 @@ export const imagesPlugin: Plugin = {
       if (!workspace.filePath) return;
       const root = ui.editorHost;
       const images = [...root.querySelectorAll("img")];
-      const frameImages = html.editor?.iframe.contentDocument ? [...html.editor.iframe.contentDocument.querySelectorAll("img")] : [];
+      const frameDoc = html()?.editor?.iframe.contentDocument;
+      const frameImages = frameDoc ? [...frameDoc.querySelectorAll("img")] : [];
       for (const image of [...images, ...frameImages]) {
         const src = image.getAttribute("src") || "";
         if (!src || /^(https?:|data:|file:|blob:)/i.test(src)) continue;
@@ -93,7 +94,8 @@ export const imagesPlugin: Plugin = {
 
     function restoreLocalImages() {
       const images = [...ui.editorHost.querySelectorAll("img")];
-      const frameImages = html.editor?.iframe.contentDocument ? [...html.editor.iframe.contentDocument.querySelectorAll("img")] : [];
+      const frameDoc = html()?.editor?.iframe.contentDocument;
+      const frameImages = frameDoc ? [...frameDoc.querySelectorAll("img")] : [];
       for (const image of [...images, ...frameImages]) {
         const original = image.getAttribute("data-src");
         if (original) image.setAttribute("src", original);

@@ -1,5 +1,6 @@
 const cache = new Map<string, string>();
 let mermaidReady: Promise<typeof import("mermaid")> | null = null;
+let plantumlReady: Promise<typeof import("@plantuml/core/plantuml.js")> | null = null;
 
 export async function renderMermaid(code: string): Promise<string> {
   const key = `mermaid:${code}`;
@@ -14,57 +15,68 @@ export async function renderMermaid(code: string): Promise<string> {
   return svg;
 }
 
-export async function renderPlantuml(code: string, server: string): Promise<string> {
-  const key = `puml:${server}:${code}`;
+export async function renderPlantuml(code: string): Promise<string> {
+  const source = normalizePlantuml(code);
+  const key = `puml:${source}`;
   const hit = cache.get(key);
   if (hit) return hit;
-  const encoded = encodePlantuml(code);
-  const response = await fetch(`${server.replace(/\/$/, "")}/svg/${encoded}`);
-  if (!response.ok) throw new Error("PlantUML 渲染失败");
-  const svg = await response.text();
+  const engine = await loadPlantuml();
+  const svg = await new Promise<string>((resolve, reject) => {
+    engine.renderToString(
+      source.split("\n"),
+      (value: string) => resolve(value),
+      (message: string) => reject(new Error(message || "PlantUML 渲染失败")),
+    );
+  });
   cache.set(key, svg);
   return svg;
 }
 
-export function encodePlantuml(text: string): string {
-  const data = new TextEncoder().encode(text);
-  let binary = "";
-  data.forEach((byte) => {
-    binary += String.fromCharCode(byte);
-  });
-  return encode64(binary);
-}
-
-function encode64(data: string): string {
-  let result = "";
-  for (let i = 0; i < data.length; i += 3) {
-    if (i + 2 === data.length) result += append3bytes(data.charCodeAt(i), data.charCodeAt(i + 1), 0);
-    else if (i + 1 === data.length) result += append3bytes(data.charCodeAt(i), 0, 0);
-    else result += append3bytes(data.charCodeAt(i), data.charCodeAt(i + 1), data.charCodeAt(i + 2));
-  }
-  return result;
-}
-
-function append3bytes(b1: number, b2: number, b3: number): string {
-  const c1 = b1 >> 2;
-  const c2 = ((b1 & 0x3) << 4) | (b2 >> 4);
-  const c3 = ((b2 & 0xf) << 2) | (b3 >> 6);
-  const c4 = b3 & 0x3f;
-  return encode6bit(c1) + encode6bit(c2) + encode6bit(c3) + encode6bit(c4);
-}
-
-function encode6bit(b: number): string {
-  if (b < 10) return String.fromCharCode(48 + b);
-  b -= 10;
-  if (b < 26) return String.fromCharCode(65 + b);
-  b -= 26;
-  if (b < 26) return String.fromCharCode(97 + b);
-  b -= 26;
-  if (b === 0) return "-";
-  if (b === 1) return "_";
-  return "?";
+export function normalizePlantuml(code: string): string {
+  const trimmed = code.trim();
+  if (/^@start/i.test(trimmed)) return trimmed;
+  return `@startuml\n${trimmed}\n@enduml`;
 }
 
 export function isDiagramLanguage(language: string | null | undefined): language is "mermaid" | "plantuml" | "puml" {
   return language === "mermaid" || language === "plantuml" || language === "puml";
+}
+
+async function loadPlantuml() {
+  plantumlReady ??= (async () => {
+    await loadClassicScript(localAsset("plantuml/viz-global.js"));
+    await loadClassicScript(localAsset("plantuml/themes.js"));
+    const globals = globalThis as typeof globalThis & {
+      Viz?: unknown;
+      PLANTUML_VIZ?: unknown;
+      PLANTUML_STDLIB_LOADER?: () => Promise<never>;
+    };
+    if (globals.Viz) globals.PLANTUML_VIZ = globals.Viz;
+    globals.PLANTUML_STDLIB_LOADER = async () => {
+      throw new Error("离线模式不加载远程 PlantUML 标准库");
+    };
+    return import("@plantuml/core/plantuml.js");
+  })();
+  return plantumlReady;
+}
+
+function localAsset(path: string): string {
+  return new URL(path, window.location.href).href;
+}
+
+function loadClassicScript(src: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const existing = document.querySelector(`script[data-local-src="${src}"]`);
+    if (existing) {
+      resolve();
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = src;
+    script.async = false;
+    script.dataset.localSrc = src;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error(`无法加载本地脚本: ${src}`));
+    document.head.appendChild(script);
+  });
 }

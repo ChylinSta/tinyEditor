@@ -1,0 +1,7 @@
+{
+  "id": "source",
+  "name": "源码模式",
+  "version": "0.1.0",
+  "description": "查看和编辑文档源码",
+  "builtin": "source"
+}

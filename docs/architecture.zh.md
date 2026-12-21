@@ -15,9 +15,9 @@ tinyEditor 保留这些规则，但把实现收成一个很小的内核（`src/k
 
 ## 启动过程
 
-1. Electron 主进程创建窗口，并通过 preload 暴露本地文件 API
-2. 渲染进程读取默认配置与用户配置
-3. 内核按依赖顺序挂载插件
+1. Electron 主进程创建窗口，拦截非本地网络请求，并通过 preload 暴露本地文件 API
+2. 首次启动时，把随附插件安装到用户目录
+3. 渲染进程读取用户配置，先加载核心插件，再加载已安装的功能插件
 4. `workspace` 打开欢迎文档或命令行传入的文件
 
 ## 服务
@@ -47,11 +47,12 @@ tinyEditor 保留这些规则，但把实现收成一个很小的内核（`src/k
 
 ## 配置
 
-内置插件列表在 `src/config.ts` 的 `defaultPluginEntries()`。用户配置写在 Electron `userData/config.yml`，可覆盖主题、快捷键、自定义 CSS，以及 `disabledPlugins`。
+核心插件列表在 `src/config.ts` 的 `defaultPluginEntries()`。功能插件以目录形式安装在用户插件目录。用户配置写在 Electron `userData/config.yml`，可覆盖主题、快捷键、自定义 CSS，以及 `disabledPlugins`。
 
 ## 性能
 
-- 启动时不加载 Mermaid，只有文档里出现图表才动态 `import("mermaid")`
+- 启动时不加载 Mermaid 和 PlantUML，只有文档里出现图表才加载本地渲染器
+- 正常使用不发起外网请求
 - 图表渲染防抖，并按源码缓存 SVG
 - 代码高亮使用 lowlight 的 common 语言集
 - 图片以相对路径落盘，编辑期再解析为可显示地址

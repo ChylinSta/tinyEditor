@@ -14,6 +14,12 @@ contextBridge.exposeInMainWorld("tinyeditor", {
   readUserConfig: () => ipcRenderer.invoke("config:read"),
   writeUserConfig: (text) => ipcRenderer.invoke("config:write", text),
   listUserPlugins: () => ipcRenderer.invoke("plugins:list"),
+  listInstalledPlugins: () => ipcRenderer.invoke("plugins:list"),
+  listCatalogPlugins: () => ipcRenderer.invoke("plugins:catalog"),
+  installPluginFromFolder: () => ipcRenderer.invoke("plugins:installFolder"),
+  installPluginFromPackage: () => ipcRenderer.invoke("plugins:installPackage"),
+  installCatalogPlugin: (id) => ipcRenderer.invoke("plugins:installCatalog", id),
+  uninstallPlugin: (id) => ipcRenderer.invoke("plugins:uninstall", id),
   openPath: (path) => ipcRenderer.invoke("fs:openPath", path),
   onOpenPath: (listener) => {
     ipcRenderer.on("file:open", (_event, path) => listener(path));

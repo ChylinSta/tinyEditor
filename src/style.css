@@ -127,4 +127,9 @@ button:hover { border-color: var(--accent); }
 .te-check { display: flex !important; align-items: center; gap: 8px; }
 .te-recent { display: grid; gap: 6px; }
 .te-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.te-muted { color: var(--muted); font-size: 13px; }
+.te-plugin-actions, .te-plugin-row { display: flex; align-items: center; gap: 8px; }
+.te-plugin-list { display: grid; gap: 8px; }
+.te-plugin-row { justify-content: space-between; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.te-plugin-row > div { flex: 1; }
 .te-boot-error { padding: 24px; color: #a33; }

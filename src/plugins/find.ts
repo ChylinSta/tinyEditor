@@ -4,13 +4,13 @@ import type { CommandService, HtmlService, MarkdownService, UiService, Workspace
 
 export const findPlugin: Plugin = {
   name: "find",
-  inject: ["ui", "commands", "workspace", "markdown", "html"],
+  inject: ["ui", "commands", "workspace"],
   apply(ctx) {
     const ui = ctx.get<UiService>("ui");
     const commands = ctx.get<CommandService>("commands");
     const workspace = ctx.get<WorkspaceService>("workspace");
-    const markdown = ctx.get<MarkdownService>("markdown");
-    const html = ctx.get<HtmlService>("html");
+    const markdown = () => ctx.tryGet<MarkdownService>("markdown");
+    const html = () => ctx.tryGet<HtmlService>("html");
     let lastPos = 0;
 
     const bar = document.createElement("div");
@@ -39,13 +39,13 @@ export const findPlugin: Plugin = {
         return;
       }
       if (workspace.format === "html") {
-        html.editor?.find(query);
+        html()?.editor?.find(query);
         return;
       }
-      if (!markdown.editor) return;
-      const match = findInMarkdownEditor(markdown.editor, query, lastPos);
+      if (!markdown()?.editor) return;
+      const match = findInMarkdownEditor(markdown()!.editor!, query, lastPos);
       if (!match) return;
-      markdown.editor.chain().focus().setTextSelection(match).run();
+      markdown()!.editor!.chain().focus().setTextSelection(match).run();
       lastPos = match.to;
     };
 

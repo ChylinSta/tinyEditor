@@ -1,7 +1,6 @@
 import type { Editor } from "@tiptap/core";
 import { Plugin as ProsePlugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import type { AppConfig } from "../config";
 import { isDiagramLanguage, renderMermaid, renderPlantuml } from "../diagrams";
 import type { Plugin } from "../kernel";
 import type { DiagramRenderer, DiagramService, HtmlService, MarkdownService, WorkspaceService } from "../services";
@@ -10,12 +9,11 @@ const diagramKey = new PluginKey("tinyeditor-diagrams");
 
 export const diagramsPlugin: Plugin = {
   name: "diagrams",
-  inject: ["workspace", "markdown", "html"],
+  inject: ["workspace"],
   apply(ctx, pluginConfig) {
     const workspace = ctx.get<WorkspaceService>("workspace");
-    const markdown = ctx.get<MarkdownService>("markdown");
-    const html = ctx.get<HtmlService>("html");
-    const config = ctx.get<AppConfig>("config");
+    const markdown = () => ctx.tryGet<MarkdownService>("markdown");
+    const html = () => ctx.tryGet<HtmlService>("html");
     const renderers = new Map<string, DiagramRenderer>();
     const svgCache = new Map<string, string>();
     let timer = 0;
@@ -39,8 +37,8 @@ export const diagramsPlugin: Plugin = {
       service.register({ language: "mermaid", render: (code) => renderMermaid(code) });
     }
     if (pluginConfig.plantuml !== false) {
-      service.register({ language: "plantuml", render: (code) => renderPlantuml(code, config.plantumlServer) });
-      service.register({ language: "puml", render: (code) => renderPlantuml(code, config.plantumlServer) });
+      service.register({ language: "plantuml", render: (code) => renderPlantuml(code) });
+      service.register({ language: "puml", render: (code) => renderPlantuml(code) });
     }
 
     ctx.provide("diagrams", service);
@@ -58,16 +56,16 @@ export const diagramsPlugin: Plugin = {
     ctx.on("diagram/insert", () => {
       const sample = "graph TD\n  A[开始] --> B[编辑]\n  B --> C[保存]";
       if (workspace.format === "html") {
-        html.editor?.insertHtml(`<pre><code class="language-mermaid">${sample}</code></pre>`);
+        html()?.editor?.insertHtml(`<pre><code class="language-mermaid">${sample}</code></pre>`);
       } else {
-        markdown.editor?.chain().focus().insertContent(`\n\`\`\`mermaid\n${sample}\n\`\`\`\n`, { contentType: "markdown" }).run();
+        markdown()?.editor?.chain().focus().insertContent(`\n\`\`\`mermaid\n${sample}\n\`\`\`\n`, { contentType: "markdown" }).run();
       }
     });
     ctx.effect(() => window.clearTimeout(timer));
     schedule();
 
     async function renderMarkdownDiagrams() {
-      const editor = markdown.editor;
+      const editor = markdown()?.editor;
       if (!editor) return;
       ensureMarkdownPlugin(editor);
       const jobs: { key: string; language: string; code: string }[] = [];
@@ -118,7 +116,7 @@ export const diagramsPlugin: Plugin = {
     }
 
     async function renderHtmlDiagrams() {
-      const doc = html.editor?.iframe.contentDocument;
+      const doc = html()?.editor?.iframe.contentDocument;
       if (!doc) return;
       for (const pre of [...doc.querySelectorAll("pre")]) {
         const code = pre.querySelector("code");

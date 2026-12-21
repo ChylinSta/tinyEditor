@@ -1,6 +1,6 @@
 # tinyEditor
 
-tinyEditor 是一款类似 Typora 的桌面编辑器，用来所见即所得地编写 Markdown 和 HTML。文档直接在渲染结果上修改，源码模式可随时打开。应用采用简单的插件架构：内核只负责组装插件，Markdown、HTML、图片、图表、主题、导出等都是插件。
+tinyEditor 是一款类似 Typora 的桌面编辑器，用来所见即所得地编写 Markdown 和 HTML。文档直接在渲染结果上修改，源码模式可随时打开。应用完全离线运行，功能以插件形式安装。
 
 ## 安装
 
@@ -14,7 +14,7 @@ npm install
 
 ## 运行
 
-开发模式（先启动页面，再打开 Electron 窗口）：
+开发模式：
 
 ```sh
 npm run electron:dev
@@ -40,9 +40,21 @@ npm start -- ./notes.md
 - `Ctrl+/` 切换源码。
 - `Ctrl+F` 查找，`Ctrl+S` 保存，`Ctrl+O` 打开。
 - 粘贴、拖入或点击「图片」插入图片。已保存的文档会把图片放到旁边的 `assets/` 目录。
-- 插入 `mermaid` 或 `plantuml` 代码块后，正文中会显示渲染结果；点击图表可回到源码。
-- 「设置」里可以切换主题、自定义 CSS、开关插件，并查看最近文件。
+- 插入 `mermaid` 或 `plantuml` 代码块后，正文中会显示本地渲染结果。
+- 「插件」里可以安装、卸载、启用或禁用功能插件。
+- 「设置」里可以切换主题、自定义 CSS，并查看最近文件。
 - 「导出 HTML」可将当前 Markdown 存成独立 HTML。
+
+## 离线
+
+正常使用时，应用不会访问网络：
+
+- Mermaid 和 PlantUML 都在本机渲染
+- 图片从本地文件读取
+- 不加载 CDN、远程字体或在线更新
+- Electron 会拦截非本地请求
+
+远程图片链接不会被下载。PlantUML 的远程 `!include` 也不会访问网络。
 
 ## 测试
 
@@ -52,16 +64,13 @@ npm test
 
 ## 插件
 
-内置功能都以插件形式加载，见 [架构说明](docs/architecture.zh.md)。编写和安装第三方插件见 [插件开发指南](docs/plugin-guide.zh.md)。借鉴来源见 [references.zh.md](docs/references.zh.md)。
+内核只负责组装插件。Markdown、HTML、图片、图表、主题、导出等都是可安装插件。第一次启动时，应用会把随附插件安装到用户目录。之后可以在「插件」中卸载，或从本地文件夹 / `.zip` / `.tinyplugin` 安装。
 
-用户插件目录：
-
-- Linux: `~/.config/tinyEditor/plugins`（实际路径以 Electron `userData` 为准）
-- 也可在设置中禁用插件
+详见 [架构说明](docs/architecture.zh.md)、[插件开发指南](docs/plugin-guide.zh.md) 和 [借鉴来源](docs/references.zh.md)。
 
 ## 已知限制
 
 - HTML 编辑会去掉 `<script>` 和内联事件，避免打开来路不明的页面时执行脚本。
-- PlantUML 默认通过公共渲染服务生成图片，需要网络。
-- 超大文档可以编辑，但首次渲染复杂 Mermaid 图表时会稍慢。
+- PlantUML 的远程标准库和远程 include 在离线模式下不可用。
+- 超大文档可以编辑，但首次渲染复杂图表时会稍慢。
 - 当前以源码方式运行 Electron，尚未提供各平台安装包。

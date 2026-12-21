@@ -1,8 +1,13 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, session } = require("electron");
+const { execFile } = require("node:child_process");
 const fs = require("node:fs/promises");
 const fsSync = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
+const { promisify } = require("node:util");
+
+const execFileAsync = promisify(execFile);
 
 const isDev = Boolean(process.env.TINYEDITOR_DEV);
 let mainWindow = null;
@@ -24,14 +29,54 @@ function pluginsDir() {
   return path.join(userRoot(), "plugins");
 }
 
+function catalogDir() {
+  return path.join(app.getAppPath(), "plugins");
+}
+
+function pluginsReadyPath() {
+  return path.join(userRoot(), "plugins-ready");
+}
+
+function blockedLogPath() {
+  return path.join(userRoot(), "blocked-network.log");
+}
+
 async function ensureUserDirs() {
   await fs.mkdir(userRoot(), { recursive: true });
   await fs.mkdir(pluginsDir(), { recursive: true });
-  const exampleTarget = path.join(pluginsDir(), "hello-tiny");
-  const exampleSource = path.join(app.getAppPath(), "plugins", "hello-tiny");
-  if (!fsSync.existsSync(exampleTarget) && fsSync.existsSync(exampleSource)) {
-    await fs.cp(exampleSource, exampleTarget, { recursive: true });
+  if (!fsSync.existsSync(pluginsReadyPath())) {
+    for (const plugin of await readPluginDir(catalogDir())) {
+      const target = path.join(pluginsDir(), plugin.id);
+      if (!fsSync.existsSync(target)) {
+        await fs.cp(path.join(catalogDir(), plugin.id), target, { recursive: true });
+      }
+    }
+    await fs.writeFile(pluginsReadyPath(), "1");
   }
+}
+
+function isLocalUrl(url) {
+  return (
+    url.startsWith("file:") ||
+    url.startsWith("data:") ||
+    url.startsWith("blob:") ||
+    url.startsWith("devtools:") ||
+    url.startsWith("chrome:") ||
+    url.startsWith("about:") ||
+    url.startsWith("http://127.0.0.1") ||
+    url.startsWith("ws://127.0.0.1")
+  );
+}
+
+function installNetworkGuard() {
+  session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
+    if (isLocalUrl(details.url)) {
+      callback({});
+      return;
+    }
+    fs.appendFile(blockedLogPath(), `${new Date().toISOString()} ${details.url}\n`).catch(() => {});
+    callback({ cancel: true });
+  });
 }
 
 async function readRecent() {
@@ -112,6 +157,7 @@ function buildMenu() {
       label: "视图",
       submenu: [
         { label: "源码模式", accelerator: "CmdOrCtrl+/", click: () => send("source") },
+        { label: "插件管理", click: () => send("plugins") },
         { label: "设置", accelerator: "CmdOrCtrl+,", click: () => send("settings") },
         { role: "toggleDevTools", label: "开发者工具" },
       ],
@@ -185,29 +231,33 @@ function registerIpc() {
   ipcMain.handle("config:write", async (_event, text) => {
     await fs.writeFile(configPath(), text, "utf8");
   });
-  ipcMain.handle("plugins:list", async () => {
-    const entries = await fs.readdir(pluginsDir(), { withFileTypes: true });
-    const plugins = [];
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      const dir = path.join(pluginsDir(), entry.name);
-      const manifestPath = path.join(dir, "plugin.json");
-      const sourcePath = path.join(dir, "index.js");
-      if (!fsSync.existsSync(sourcePath)) continue;
-      let name = entry.name;
-      try {
-        const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
-        name = manifest.name || name;
-      } catch {
-        // optional manifest
-      }
-      plugins.push({
-        id: entry.name,
-        name,
-        source: await fs.readFile(sourcePath, "utf8"),
-      });
-    }
-    return plugins;
+  ipcMain.handle("plugins:list", async () => readPluginDir(pluginsDir(), true));
+  ipcMain.handle("plugins:catalog", async () => readPluginDir(catalogDir(), false));
+  ipcMain.handle("plugins:installFolder", async () => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: "选择插件文件夹",
+      properties: ["openDirectory"],
+    });
+    if (result.canceled || !result.filePaths[0]) return null;
+    return installPluginDirectory(result.filePaths[0]);
+  });
+  ipcMain.handle("plugins:installPackage", async () => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: "选择插件包",
+      properties: ["openFile"],
+      filters: [{ name: "插件包", extensions: ["zip", "tinyplugin"] }],
+    });
+    if (result.canceled || !result.filePaths[0]) return null;
+    return installPluginPackage(result.filePaths[0]);
+  });
+  ipcMain.handle("plugins:installCatalog", async (_event, id) => {
+    const source = path.join(catalogDir(), id);
+    if (!fsSync.existsSync(source)) throw new Error(`找不到内置插件: ${id}`);
+    return installPluginDirectory(source);
+  });
+  ipcMain.handle("plugins:uninstall", async (_event, id) => {
+    if (!/^[a-z0-9][a-z0-9._-]*$/i.test(id)) throw new Error("无效的插件 id");
+    await fs.rm(path.join(pluginsDir(), id), { recursive: true, force: true });
   });
   ipcMain.handle("window:title", async (_event, title) => {
     mainWindow?.setTitle(title);
@@ -217,6 +267,61 @@ function registerIpc() {
     pendingOpenPath = null;
     return path;
   });
+}
+
+async function readPluginDir(dir, includeSource) {
+  if (!fsSync.existsSync(dir)) return [];
+  const entries = await fs.readdir(dir, { withFileTypes: true });
+  const plugins = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const plugin = await readPlugin(path.join(dir, entry.name), entry.name, includeSource);
+    if (plugin) plugins.push(plugin);
+  }
+  return plugins;
+}
+
+async function readPlugin(dir, fallbackId, includeSource) {
+  const manifestPath = path.join(dir, "plugin.json");
+  const sourcePath = path.join(dir, "index.js");
+  let manifest = { id: fallbackId, name: fallbackId, version: "0.0.0", description: "" };
+  if (fsSync.existsSync(manifestPath)) {
+    manifest = { ...manifest, ...JSON.parse(await fs.readFile(manifestPath, "utf8")) };
+  }
+  const id = String(manifest.id || fallbackId);
+  if (!manifest.builtin && !fsSync.existsSync(sourcePath)) return null;
+  return {
+    id,
+    name: manifest.name || id,
+    version: manifest.version || "0.0.0",
+    description: manifest.description || "",
+    builtin: manifest.builtin,
+    source: includeSource && !manifest.builtin && fsSync.existsSync(sourcePath) ? await fs.readFile(sourcePath, "utf8") : undefined,
+  };
+}
+
+async function installPluginDirectory(sourceDir) {
+  const plugin = await readPlugin(sourceDir, path.basename(sourceDir), false);
+  if (!plugin) throw new Error("插件目录需要 plugin.json，以及 builtin 或 index.js");
+  const target = path.join(pluginsDir(), plugin.id);
+  await fs.rm(target, { recursive: true, force: true });
+  await fs.cp(sourceDir, target, { recursive: true });
+  return plugin;
+}
+
+async function installPluginPackage(packagePath) {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), "tinyeditor-plugin-"));
+  try {
+    await execFileAsync("unzip", ["-o", packagePath, "-d", temp]);
+    const rootManifest = path.join(temp, "plugin.json");
+    if (fsSync.existsSync(rootManifest)) return installPluginDirectory(temp);
+    const entries = await fs.readdir(temp, { withFileTypes: true });
+    const folders = entries.filter((entry) => entry.isDirectory());
+    if (folders.length === 1) return installPluginDirectory(path.join(temp, folders[0].name));
+    throw new Error("插件包里需要包含 plugin.json");
+  } finally {
+    await fs.rm(temp, { recursive: true, force: true });
+  }
 }
 
 async function readDocument(filePath) {
@@ -241,6 +346,7 @@ function uniquePath(folder, fileName) {
 
 app.whenReady().then(async () => {
   await ensureUserDirs();
+  installNetworkGuard();
   registerIpc();
   buildMenu();
   createWindow();

@@ -9,13 +9,13 @@ import { countWords } from "../export";
 
 export const workspacePlugin: Plugin = {
   name: "workspace",
-  inject: ["host", "ui", "commands", "markdown", "html"],
+  inject: ["host", "ui", "commands"],
   apply(ctx) {
     const host = ctx.get<DesktopHost>("host");
     const ui = ctx.get<UiService>("ui");
     const commands = ctx.get<CommandService>("commands");
-    const markdown = ctx.get<MarkdownService>("markdown");
-    const html = ctx.get<HtmlService>("html");
+    const markdown = () => ctx.tryGet<MarkdownService>("markdown");
+    const html = () => ctx.tryGet<HtmlService>("html");
 
     let loading = false;
     const workspace: WorkspaceService = {
@@ -27,7 +27,8 @@ export const workspacePlugin: Plugin = {
       getContent() {
         ctx.emit("document/before-serialize");
         if (workspace.view === "source") return ui.source.value;
-        return workspace.format === "html" ? html.getHtml() : markdown.getMarkdown();
+        if (workspace.format === "html") return html()?.getHtml() ?? ui.source.value;
+        return markdown()?.getMarkdown() ?? ui.source.value;
       },
       setDirty(dirty: boolean) {
         workspace.dirty = dirty;
@@ -105,9 +106,9 @@ export const workspacePlugin: Plugin = {
       async setView(view: ViewMode) {
         if (view === workspace.view) return;
         if (view === "source") {
-          ui.source.value = workspace.format === "html" ? html.getHtml() : markdown.getMarkdown();
-          markdown.unmount();
-          html.unmount();
+          ui.source.value = workspace.format === "html" ? html()?.getHtml() ?? ui.source.value : markdown()?.getMarkdown() ?? ui.source.value;
+          markdown()?.unmount();
+          html()?.unmount();
           ui.editorHost.classList.add("hidden");
           ui.source.classList.remove("hidden");
           ui.source.focus();
@@ -123,7 +124,7 @@ export const workspacePlugin: Plugin = {
         if (format === workspace.format) return;
         const content = workspace.getContent();
         if (workspace.format === "markdown" && format === "html") {
-          const body = markdown.editor ? markdown.getHtml() : content;
+          const body = markdown()?.editor ? markdown()?.getHtml() ?? content : content;
           await workspace.load({
             content: createEmptyHtmlDocument().replace("<h1>未命名文档</h1>\n<p>在此直接编辑页面内容。</p>", body),
             format,
@@ -146,12 +147,21 @@ export const workspacePlugin: Plugin = {
     function showWysiwyg(content: string) {
       ui.source.classList.add("hidden");
       ui.editorHost.classList.remove("hidden");
+      const canRender = workspace.format === "html" ? Boolean(html()) : Boolean(markdown());
+      if (!canRender) {
+        ui.editorHost.classList.add("hidden");
+        ui.source.classList.remove("hidden");
+        ui.source.value = content;
+        workspace.view = "source";
+        ui.toast(workspace.format === "html" ? "未安装 HTML 插件，已打开源码" : "未安装 Markdown 插件，已打开源码");
+        return;
+      }
       if (workspace.format === "html") {
-        markdown.unmount();
-        html.mount(content);
+        markdown()?.unmount();
+        html()?.mount(content);
       } else {
-        html.unmount();
-        markdown.mount(content);
+        html()?.unmount();
+        markdown()?.mount(content);
       }
     }
 
@@ -172,8 +182,8 @@ export const workspacePlugin: Plugin = {
         workspace.view === "source"
           ? ui.source.value
           : workspace.format === "html"
-            ? html.editor?.getBodyText() ?? ""
-            : markdown.editor?.getText() ?? "",
+            ? html()?.editor?.getBodyText() ?? ""
+            : markdown()?.editor?.getText() ?? "",
       );
       ui.statusRight.textContent = `${workspace.format === "html" ? "HTML" : "Markdown"} · ${workspace.view === "source" ? "源码" : "所见即所得"} · ${words} 字`;
       void host.setTitle(`${workspace.fileName}${mark} - tinyEditor`);
@@ -201,10 +211,12 @@ export const workspacePlugin: Plugin = {
       if (!loading) workspace.dirty = true;
       refreshChrome();
     });
-    void (async () => {
-      const pending = (await host.pendingFile?.()) ?? null;
-      if (pending) await workspace.openPath(pending);
-      else await workspace.newDocument("markdown");
-    })();
+    ctx.on("app/ready", () => {
+      void (async () => {
+        const pending = (await host.pendingFile?.()) ?? null;
+        if (pending) await workspace.openPath(pending);
+        else await workspace.newDocument("markdown");
+      })();
+    });
   },
 };

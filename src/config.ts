@@ -10,7 +10,6 @@ export interface AppConfig {
   customCss: string;
   keys: KeybindingMap;
   imageFolder: "assets" | "beside";
-  plantumlServer: string;
   plugins: PluginEntry[];
   pluginConfig: Record<string, Record<string, unknown>>;
   disabledPlugins: string[];
@@ -33,20 +32,11 @@ export const DEFAULT_KEYS: KeybindingMap = {
 export function defaultPluginEntries(): PluginEntry[] {
   return [
     { id: "host", plugin: "host" },
-    { id: "theme", plugin: "theme" },
-    { id: "keys", plugin: "keys" },
     { id: "commands", plugin: "commands" },
     { id: "shell", plugin: "shell" },
     { id: "workspace", plugin: "workspace" },
-    { id: "markdown", plugin: "markdown" },
-    { id: "html", plugin: "html" },
-    { id: "source", plugin: "source" },
-    { id: "toolbar", plugin: "toolbar" },
-    { id: "images", plugin: "images" },
-    { id: "diagrams", plugin: "diagrams", config: { mermaid: true, plantuml: true } },
-    { id: "find", plugin: "find" },
-    { id: "export", plugin: "export" },
     { id: "settings", plugin: "settings" },
+    { id: "plugins", plugin: "plugins" },
   ];
 }
 
@@ -56,7 +46,6 @@ export function defaultConfig(): AppConfig {
     customCss: "",
     keys: { ...DEFAULT_KEYS },
     imageFolder: "assets",
-    plantumlServer: "https://www.plantuml.com/plantuml",
     plugins: defaultPluginEntries(),
     pluginConfig: {},
     disabledPlugins: [],
@@ -69,7 +58,6 @@ export function parseConfig(text: string): Partial<AppConfig> {
 }
 
 export function mergeConfig(base: AppConfig, overlay: Partial<AppConfig>): AppConfig {
-  const plugins = overlay.plugins?.length ? overlay.plugins : base.plugins;
   const disabled = new Set([...(base.disabledPlugins ?? []), ...(overlay.disabledPlugins ?? [])]);
   const pluginConfig = { ...base.pluginConfig, ...overlay.pluginConfig };
   return {
@@ -77,8 +65,7 @@ export function mergeConfig(base: AppConfig, overlay: Partial<AppConfig>): AppCo
     customCss: overlay.customCss ?? base.customCss,
     keys: { ...base.keys, ...overlay.keys },
     imageFolder: overlay.imageFolder ?? base.imageFolder,
-    plantumlServer: overlay.plantumlServer ?? base.plantumlServer,
-    plugins: plugins.map((entry) => ({
+    plugins: base.plugins.map((entry) => ({
       ...entry,
       disabled: entry.disabled || disabled.has(entry.id),
       config: { ...(entry.config ?? {}), ...(pluginConfig[entry.id] ?? {}) },
@@ -94,7 +81,6 @@ export function dumpConfig(config: AppConfig): string {
     customCss: config.customCss,
     keys: config.keys,
     imageFolder: config.imageFolder,
-    plantumlServer: config.plantumlServer,
     disabledPlugins: config.disabledPlugins,
     pluginConfig: config.pluginConfig,
     plugins: config.plugins.map(({ id, plugin, disabled, config: pluginCfg }) => ({

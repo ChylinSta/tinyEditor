@@ -1,0 +1,7 @@
+{
+  "id": "keys",
+  "name": "快捷键",
+  "version": "0.1.0",
+  "description": "可配置键盘快捷键",
+  "builtin": "keys"
+}

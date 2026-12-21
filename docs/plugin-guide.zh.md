@@ -1,6 +1,20 @@
 # tinyEditor 插件开发指南
 
-第三方插件是一个目录，至少包含 `index.js`。把它放到应用用户目录的 `plugins/` 下即可。开发时，仓库里的 `plugins/hello-tiny` 会在首次启动时复制到该目录。
+功能以插件形式安装。应用本身只保留很小的核心：文件读写、窗口、命令和工作区。Markdown、HTML、图片、图表、主题、导出等都可以安装、卸载、启用或禁用。
+
+所有安装都在本地完成，不访问网络。
+
+## 在应用里管理插件
+
+打开「插件」：
+
+- 取消勾选：禁用，但不删除文件
+- 卸载：从用户插件目录删除
+- 安装：把已卸载的内置插件重新装回来
+- 从文件夹安装：选择包含 `plugin.json` 的本地目录
+- 从插件包安装：选择 `.zip` 或 `.tinyplugin`
+
+安装或卸载后应用会重载。
 
 ## 最小插件
 
@@ -17,15 +31,18 @@ export default {
 };
 ```
 
-可选的 `plugin.json`：
+`plugin.json`：
 
 ```json
 {
-  "name": "my-plugin",
+  "id": "my-plugin",
+  "name": "我的插件",
   "version": "0.1.0",
   "description": "示例"
 }
 ```
+
+第三方插件需要 `index.js`。随应用提供的功能插件使用 `"builtin": "markdown"` 这样的字段，由应用加载对应实现。
 
 ## 插件对象
 
@@ -35,7 +52,7 @@ export default {
 | `inject` | 依赖的服务名。全部就绪后才会启动 |
 | `apply(ctx, config)` | 启动函数。可返回卸载函数 |
 
-`config` 来自用户配置里该插件的 `pluginConfig`。
+如果依赖的功能插件可能被卸载，请用 `ctx.tryGet()`，不要强制 `inject`。
 
 ## 上下文 API
 
@@ -45,37 +62,18 @@ export default {
 - `ctx.emit` / `ctx.waterfall`：分发事件
 - `ctx.effect(disposer)`：登记可逆副作用
 
-不要在插件卸载后继续持有 DOM 监听或定时器；把清理函数交给 `ctx.effect` 或 `apply` 的返回值。
-
 ## 常用扩展点
 
 - 注册命令：`ctx.get("commands").register(id, handler, title)`
 - 读取当前文档：`ctx.get("workspace")`
-- 操作 Markdown 编辑器：`ctx.get("markdown").editor`
-- 操作 HTML 编辑器：`ctx.get("html").editor`
+- 操作 Markdown 编辑器：`ctx.tryGet("markdown")?.editor`
+- 操作 HTML 编辑器：`ctx.tryGet("html")?.editor`
 - 注册图表语言：`ctx.get("diagrams").register({ language, render })`
 - 监听 `document/change`、`document/open`、`document/before-serialize`
 
-## 启用、禁用与配置
+## 离线要求
 
-打开「设置」，取消勾选即可禁用插件。核心插件 `host`、`shell`、`workspace`、`commands` 不能关闭。
-
-用户配置示例：
-
-```yaml
-theme: dark
-customCss: |
-  .te-prose { font-size: 17px; }
-disabledPlugins:
-  - diagrams
-pluginConfig:
-  diagrams:
-    plantuml: false
-keys:
-  save: Mod-s
-```
-
-保存后应用会重载插件树。
+插件不要请求远程脚本、字体、图片或接口。应用会拦截非本地网络请求。图表渲染请使用已安装的本地 diagrams 插件。
 
 ## 安全说明
 

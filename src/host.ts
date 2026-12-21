@@ -10,6 +10,15 @@ export interface UserPluginInfo {
   source: string;
 }
 
+export interface InstalledPlugin {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  builtin?: string;
+  source?: string;
+}
+
 export interface DesktopHost {
   isDesktop: boolean;
   openDialog(): Promise<{ path: string; name: string; content: string } | null>;
@@ -23,6 +32,12 @@ export interface DesktopHost {
   readUserConfig(): Promise<string>;
   writeUserConfig(text: string): Promise<void>;
   listUserPlugins(): Promise<UserPluginInfo[]>;
+  listInstalledPlugins(): Promise<InstalledPlugin[]>;
+  listCatalogPlugins(): Promise<InstalledPlugin[]>;
+  installPluginFromFolder(): Promise<InstalledPlugin | null>;
+  installPluginFromPackage(): Promise<InstalledPlugin | null>;
+  installCatalogPlugin(id: string): Promise<InstalledPlugin | null>;
+  uninstallPlugin(id: string): Promise<void>;
   openPath(path: string): Promise<{ path: string; name: string; content: string }>;
   onOpenPath(listener: (path: string) => void): void;
   onMenuCommand?(listener: (command: string) => void): void;
@@ -72,6 +87,22 @@ export function createBrowserHost(): DesktopHost {
     async listUserPlugins() {
       return [];
     },
+    async listInstalledPlugins() {
+      return [];
+    },
+    async listCatalogPlugins() {
+      return [];
+    },
+    async installPluginFromFolder() {
+      return null;
+    },
+    async installPluginFromPackage() {
+      return null;
+    },
+    async installCatalogPlugin() {
+      return null;
+    },
+    async uninstallPlugin() {},
     async openPath() {
       throw new Error("浏览器模式无法按路径打开");
     },

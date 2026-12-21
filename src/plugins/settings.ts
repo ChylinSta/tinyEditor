@@ -34,23 +34,12 @@ export const settingsPlugin: Plugin = {
           <label>自定义 CSS
             <textarea id="te-css" rows="6"></textarea>
           </label>
-          <fieldset>
-            <legend>插件</legend>
-            ${config.plugins
-              .map(
-                (plugin) => `
-              <label class="te-check">
-                <input type="checkbox" data-plugin="${plugin.id}" ${plugin.disabled ? "" : "checked"} />
-                ${plugin.id}
-              </label>`,
-              )
-              .join("")}
-          </fieldset>
           <div class="te-recent">
             <strong>最近文件</strong>
             ${recent.map((item) => `<button data-recent="${item.path}">${item.name}</button>`).join("") || "<p>暂无</p>"}
           </div>
           <div class="te-dialog-actions">
+            <button id="te-open-plugins">插件管理</button>
             <button id="te-settings-save">保存并重载</button>
             <button id="te-settings-close">关闭</button>
           </div>
@@ -60,18 +49,11 @@ export const settingsPlugin: Plugin = {
       (ui.overlay.querySelector("#te-image-folder") as HTMLSelectElement).value = config.imageFolder;
       (ui.overlay.querySelector("#te-css") as HTMLTextAreaElement).value = config.customCss;
       ui.overlay.querySelector("#te-settings-close")?.addEventListener("click", () => ui.overlay.classList.add("hidden"));
+      ui.overlay.querySelector("#te-open-plugins")?.addEventListener("click", () => void commands.run("plugins"));
       ui.overlay.querySelector("#te-settings-save")?.addEventListener("click", async () => {
         config.theme = (ui.overlay.querySelector("#te-theme") as HTMLSelectElement).value;
         config.imageFolder = (ui.overlay.querySelector("#te-image-folder") as HTMLSelectElement).value as AppConfig["imageFolder"];
         config.customCss = (ui.overlay.querySelector("#te-css") as HTMLTextAreaElement).value;
-        const disabled: string[] = [];
-        ui.overlay.querySelectorAll<HTMLInputElement>("[data-plugin]").forEach((input) => {
-          if (!input.checked && input.dataset.plugin && !["host", "shell", "workspace", "commands"].includes(input.dataset.plugin)) {
-            disabled.push(input.dataset.plugin);
-          }
-        });
-        config.disabledPlugins = disabled;
-        config.plugins = config.plugins.map((plugin) => ({ ...plugin, disabled: disabled.includes(plugin.id) }));
         await host.writeUserConfig(dumpConfig(config));
         location.reload();
       });

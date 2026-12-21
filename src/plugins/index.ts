@@ -8,6 +8,7 @@ import { htmlPlugin } from "./html";
 import { imagesPlugin } from "./images";
 import { keysPlugin } from "./keys";
 import { markdownPlugin } from "./markdown";
+import { pluginsPlugin } from "./plugins";
 import { settingsPlugin } from "./settings";
 import { shellPlugin } from "./shell";
 import { sourcePlugin } from "./source";
@@ -31,4 +32,5 @@ export const builtinPlugins: Record<string, Plugin> = {
   find: findPlugin,
   export: exportPlugin,
   settings: settingsPlugin,
+  plugins: pluginsPlugin,
 };

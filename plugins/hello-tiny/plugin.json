@@ -1,4 +1,5 @@
 {
+  "id": "hello-tiny",
   "name": "hello-tiny",
   "version": "0.1.0",
   "description": "示例插件：在状态栏显示问候，并注册插入日期命令"

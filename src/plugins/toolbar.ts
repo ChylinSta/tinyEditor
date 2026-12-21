@@ -3,12 +3,12 @@ import type { HtmlService, MarkdownService, UiService, WorkspaceService } from "
 
 export const toolbarPlugin: Plugin = {
   name: "toolbar",
-  inject: ["ui", "workspace", "markdown", "html"],
+  inject: ["ui", "workspace"],
   apply(ctx) {
     const ui = ctx.get<UiService>("ui");
     const workspace = ctx.get<WorkspaceService>("workspace");
-    const markdown = ctx.get<MarkdownService>("markdown");
-    const html = ctx.get<HtmlService>("html");
+    const markdown = () => ctx.tryGet<MarkdownService>("markdown");
+    const html = () => ctx.tryGet<HtmlService>("html");
 
     const buttons: { id: string; label: string; run: () => void }[] = [
       { id: "h1", label: "标题", run: () => runFormat("h1") },
@@ -41,7 +41,7 @@ export const toolbarPlugin: Plugin = {
         runHtml(kind);
         return;
       }
-      const editor = markdown.editor;
+      const editor = markdown()?.editor;
       if (!editor) return;
       const chain = editor.chain().focus();
       if (kind === "h1") chain.toggleHeading({ level: 1 }).run();
@@ -62,7 +62,7 @@ export const toolbarPlugin: Plugin = {
     }
 
     function runHtml(kind: string) {
-      const editor = html.editor;
+      const editor = html()?.editor;
       if (!editor) return;
       if (kind === "h1") editor.exec("formatBlock", "h1");
       if (kind === "bold") editor.exec("bold");
