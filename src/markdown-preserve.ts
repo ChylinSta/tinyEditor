@@ -6,7 +6,7 @@ export function preserveMarkdown(original: string, edited: string): string {
   const used = new Set<number>();
   const restored = editedBlocks.map((block, index) => {
     const sameSlot = originalBlocks[index];
-    if (sameSlot && !used.has(index) && canRestoreOriginal(sameSlot, block) && originalBlocks.length === editedBlocks.length) {
+    if (sameSlot && !used.has(index) && originalBlocks.length === editedBlocks.length && canRestoreOriginal(sameSlot, block)) {
       used.add(index);
       return sameSlot;
     }
@@ -15,7 +15,8 @@ export function preserveMarkdown(original: string, edited: string): string {
       used.add(match);
       return originalBlocks[match] ?? block;
     }
-    return block;
+    const baseline = sameSlot && originalBlocks.length === editedBlocks.length ? sameSlot : undefined;
+    return baseline ? reapplyInlineHtml(baseline, block) : block;
   });
 
   const trailing = original.endsWith("\n") || edited.endsWith("\n") ? "\n" : "";
@@ -28,6 +29,47 @@ function canRestoreOriginal(original: string, edited: string): boolean {
   if (normalizedOriginal === normalizedEdited) return true;
   if (!/<[a-zA-Z][^>]*>/.test(original)) return false;
   return normalizeSerializerNoise(stripTags(original)) === normalizedEdited;
+}
+
+function reapplyInlineHtml(baseline: string, edited: string): string {
+  if (!/<[a-zA-Z][^>]*>/.test(baseline) || /<[a-zA-Z][^>]*>/.test(edited)) return edited;
+  const tokens = tokenizeInlineHtml(baseline);
+  if (!tokens.some((token) => token.type === "html")) return edited;
+
+  let cursor = 0;
+  let output = "";
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (!token) return edited;
+    if (token.type === "text") {
+      if (!edited.startsWith(token.value, cursor)) return edited;
+      output += token.value;
+      cursor += token.value.length;
+      continue;
+    }
+    const nextText = tokens.slice(index + 1).find((item) => item.type === "text")?.value;
+    const end = nextText ? edited.indexOf(nextText, cursor) : edited.length;
+    if (end < cursor) return edited;
+    output += `${token.open}${edited.slice(cursor, end)}${token.close}`;
+    cursor = end;
+  }
+  return cursor === edited.length ? output : edited;
+}
+
+function tokenizeInlineHtml(block: string): Array<{ type: "text"; value: string } | { type: "html"; open: string; close: string }> {
+  const tokens: Array<{ type: "text"; value: string } | { type: "html"; open: string; close: string }> = [];
+  const pattern = /<([a-zA-Z][\w:-]*)(\s[^>]*)?>[\s\S]*?<\/\1>/g;
+  let last = 0;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(block))) {
+    if (match.index > last) tokens.push({ type: "text", value: block.slice(last, match.index) });
+    const open = match[0].slice(0, match[0].indexOf(">") + 1);
+    const close = `</${match[1]}>`;
+    tokens.push({ type: "html", open, close });
+    last = match.index + match[0].length;
+  }
+  if (last < block.length) tokens.push({ type: "text", value: block.slice(last) });
+  return tokens;
 }
 
 function normalizeSerializerNoise(block: string): string {
@@ -43,6 +85,9 @@ function normalizeSerializerNoise(block: string): string {
       )
       .join("\n")
       .trim();
+  }
+  if (kind === "list") {
+    return block.replace(/^(\s*)[-*+](\s+)/gm, "$1-$2").replace(/[ \t]+$/gm, "").trim();
   }
   if (kind === "fence") return block.replace(/\s+$/, "");
   return block.replace(/[ \t]+$/gm, "").trim();

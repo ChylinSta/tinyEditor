@@ -31,11 +31,17 @@ Hello world
     expect(preserveMarkdown("# 往返改\n\n一段 **粗体** 文字\n", "## 往返改\n\n一段 **粗体** 文字\n")).toContain("## 往返改");
     expect(preserveMarkdown("一段 *斜体* 文字\n", "一段 斜体 文字\n")).toContain("一段 斜体 文字");
     expect(preserveMarkdown("一段 `代码` 文字\n", "一段 代码 文字\n")).toContain("一段 代码 文字");
-    expect(preserveMarkdown('Hello <span class="x">world</span>\n', "Hello world\n")).toContain(
-      'Hello <span class="x">world</span>',
-    );
-    expect(preserveMarkdown('Hello <span class="x">world</span>\n', 'Hello <span class="y">world</span>\n')).toContain(
-      'class="y"',
+  });
+
+  it("keeps source edits to inline HTML and list markers", () => {
+    expect(preserveMarkdown("Hello world\n", "Hello world\n")).toBe("Hello world\n");
+    expect(preserveMarkdown('Hello <span class="y">world</span>\n', "Hello world\n")).toContain('class="y"');
+    expect(preserveMarkdown("* 一项\n", "- 一项\n")).toContain("* 一项");
+  });
+
+  it("keeps inline HTML when only the visible text inside the paragraph changed", () => {
+    expect(preserveMarkdown('Hello <span class="x">world</span>\n', "Hello WORLD\n")).toContain(
+      'Hello <span class="x">WORLD</span>',
     );
   });
 });

@@ -20,6 +20,7 @@ export const workspacePlugin: Plugin = {
 
     let loading = false;
     let pristine = "";
+    let baseline = "";
     const workspace: WorkspaceService = {
       format: "markdown",
       view: "wysiwyg",
@@ -28,18 +29,14 @@ export const workspacePlugin: Plugin = {
       dirty: false,
       getContent() {
         ctx.emit("document/before-serialize");
-        if (workspace.view === "source") {
-          const content =
-            workspace.format === "markdown" ? preserveMarkdown(pristine, ui.source.value) : ui.source.value;
-          return content;
-        }
+        if (workspace.view === "source") return ui.source.value;
         if (workspace.format === "html") {
           const content = html()?.getHtml() ?? ui.source.value;
           ctx.emit("document/after-serialize");
           return content;
         }
         const serialized = markdown()?.getMarkdown() ?? ui.source.value;
-        const content = preserveMarkdown(pristine, serialized);
+        const content = preserveMarkdown(baseline, serialized);
         ctx.emit("document/after-serialize");
         return content;
       },
@@ -55,6 +52,7 @@ export const workspacePlugin: Plugin = {
         workspace.view = "wysiwyg";
         workspace.dirty = false;
         pristine = content;
+        baseline = content;
         ui.source.value = content;
         showWysiwyg(content);
         refreshChrome();
@@ -112,6 +110,7 @@ export const workspacePlugin: Plugin = {
           return;
         }
         pristine = content;
+        baseline = content;
         workspace.dirty = false;
         refreshChrome();
         ui.toast("已保存");
@@ -140,6 +139,7 @@ export const workspacePlugin: Plugin = {
         workspace.fileName = path.split(/[\\/]/).at(-1) || workspace.fileName;
         workspace.format = detectFormat(workspace.fileName) ?? workspace.format;
         pristine = content;
+        baseline = content;
         workspace.dirty = false;
         await host.addRecent(path);
         refreshChrome();
@@ -158,6 +158,7 @@ export const workspacePlugin: Plugin = {
           ui.source.focus();
         } else {
           const content = ui.source.value;
+          baseline = content;
           showWysiwyg(content);
         }
         workspace.view = view;
@@ -214,7 +215,8 @@ export const workspacePlugin: Plugin = {
 
     async function collectContent() {
       if (workspace.view === "source") {
-        const content = ui.source.value;
+        const content = workspace.getContent();
+        baseline = content;
         showWysiwyg(content);
         workspace.view = "wysiwyg";
         return content;
