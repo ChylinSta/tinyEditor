@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu, session } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, session } = require("electron");
 const { execFile } = require("node:child_process");
 const fs = require("node:fs/promises");
 const fsSync = require("node:fs");
@@ -9,6 +9,7 @@ const { promisify } = require("node:util");
 const { createFileAccess } = require("./file-access.cjs");
 const {
   assertPluginId,
+  assertInstallablePluginId,
   assertInside,
   pluginTarget,
   assertSafeZipEntry,
@@ -69,6 +70,9 @@ async function ensureUserDirs() {
         await fs.cp(source, target, { recursive: true });
       }
     }
+    if (!fsSync.existsSync(configPath())) {
+      await fs.writeFile(configPath(), "disabledPlugins:\n  - hello-tiny\n");
+    }
     await fs.writeFile(pluginsReadyPath(), "1");
   }
 }
@@ -77,7 +81,7 @@ function isAppUrl(url) {
   try {
     const parsed = new URL(url);
     if (isDev) return parsed.origin === "http://127.0.0.1:5173";
-    return parsed.protocol === "file:";
+    return parsed.protocol === "tinyeditor:" && parsed.host === "app";
   } catch {
     return false;
   }
@@ -87,11 +91,36 @@ function assertTrustedSender(event) {
   if (!mainWindow || event.sender !== mainWindow.webContents) {
     throw new Error("拒绝来自未知页面的请求");
   }
+  const frameUrl = event.senderFrame?.url || event.sender.getURL();
+  if (!isAppUrl(frameUrl)) throw new Error("拒绝来自非应用页面的请求");
+}
+
+function distDir() {
+  return path.join(__dirname, "..", "dist");
+}
+
+function registerAppProtocol() {
+  protocol.handle("tinyeditor", (request) => {
+    const url = new URL(request.url);
+    if (url.host !== "app") return new Response("forbidden", { status: 403 });
+    const relative = decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname);
+    const target = path.join(distDir(), relative);
+    if (!isInsideDist(target)) return new Response("forbidden", { status: 403 });
+    return net.fetch(pathToFileURL(target).href);
+  });
+}
+
+function isInsideDist(target) {
+  const root = path.resolve(distDir());
+  const resolved = path.resolve(target);
+  const relative = path.relative(root, resolved);
+  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
 }
 
 function isLocalUrl(url) {
   return (
     url.startsWith("file:") ||
+    url.startsWith("tinyeditor:") ||
     url.startsWith("data:") ||
     url.startsWith("blob:") ||
     url.startsWith("devtools:") ||
@@ -154,7 +183,7 @@ function createWindow() {
   if (isDev) {
     mainWindow.loadURL("http://127.0.0.1:5173");
   } else {
-    mainWindow.loadFile(path.join(__dirname, "..", "dist", "index.html"));
+    mainWindow.loadURL("tinyeditor://app/index.html");
   }
 
   mainWindow.webContents.on("did-finish-load", () => {
@@ -449,6 +478,7 @@ async function installPluginDirectory(sourceDir) {
   await assertNoSymlinks(sourceDir);
   const plugin = await readPlugin(sourceDir, path.basename(sourceDir), false);
   if (!plugin) throw new Error("插件目录需要 plugin.json，以及 builtin 或 index.js");
+  if (!plugin.builtin) assertInstallablePluginId(plugin.id);
   const target = pluginTarget(pluginsDir(), plugin.id);
   await fs.rm(target, { recursive: true, force: true });
   await fs.cp(sourceDir, target, { recursive: true });
@@ -496,7 +526,15 @@ function uniquePath(folder, fileName) {
   return candidate;
 }
 
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: "tinyeditor",
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
+  },
+]);
+
 app.whenReady().then(async () => {
+  registerAppProtocol();
   await ensureUserDirs();
   fileAccess = createFileAccess({ userRoot: userRoot() });
   if (pendingOpenPath) fileAccess.grantPending(pendingOpenPath);

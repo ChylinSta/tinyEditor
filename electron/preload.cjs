@@ -38,8 +38,15 @@ const api = {
 
 let claimed = false;
 
-contextBridge.exposeInMainWorld("tinyeditorBootstrap", () => {
-  if (claimed) return null;
-  claimed = true;
-  return api;
-});
+function isAppPage() {
+  const href = String(location.href || "");
+  return href.startsWith("tinyeditor://app/") || href.startsWith("http://127.0.0.1:5173/");
+}
+
+if (isAppPage()) {
+  contextBridge.exposeInMainWorld("tinyeditorBootstrap", () => {
+    if (claimed) return null;
+    claimed = true;
+    return api;
+  });
+}

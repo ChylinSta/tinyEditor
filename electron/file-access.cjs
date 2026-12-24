@@ -20,6 +20,8 @@ function createFileAccess({ userRoot }) {
 
   function grantDocument(filePath) {
     const resolved = normalize(filePath);
+    documents.clear();
+    documentDirs.clear();
     documents.add(resolved);
     documentDirs.add(path.dirname(resolved));
     recent.add(resolved);

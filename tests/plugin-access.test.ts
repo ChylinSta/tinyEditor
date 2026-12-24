@@ -31,6 +31,8 @@ describe("user plugin access", () => {
         await expect(limited.writeFile("/tmp/secret.txt", "x")).rejects.toThrow(/不能调用 writeFile/);
         await limited.setTitle("ok");
         expect((pluginCtx as unknown as { services?: unknown }).services).toBeUndefined();
+        expect((pluginCtx as unknown as { fibers?: unknown }).fibers).toBeUndefined();
+        expect(() => pluginCtx.provide("host", host)).toThrow(/不能覆盖服务/);
         const leaked = (pluginCtx as unknown as { services?: Map<string, DesktopHost> }).services?.get("host");
         expect(leaked).toBeUndefined();
         await expect(pluginCtx.plugin("nested", { name: "nested", apply() {} })).rejects.toThrow(/不能管理其他插件/);

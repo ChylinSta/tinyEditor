@@ -36,7 +36,7 @@ export const settingsPlugin: Plugin = {
           </label>
           <div class="te-recent">
             <strong>最近文件</strong>
-            ${recent.map((item) => `<button data-recent="${item.path}">${item.name}</button>`).join("") || "<p>暂无</p>"}
+            ${recent.map((item) => `<button data-recent="${escapeHtml(item.path)}">${escapeHtml(item.name)}</button>`).join("") || "<p>暂无</p>"}
           </div>
           <div class="te-dialog-actions">
             <button id="te-open-plugins">插件管理</button>
@@ -69,3 +69,7 @@ export const settingsPlugin: Plugin = {
     commands.register("openPath", (path) => ctx.get<{ openPath(path: string): Promise<void> }>("workspace").openPath(String(path)), "打开路径");
   },
 };
+
+function escapeHtml(value: string): string {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+}

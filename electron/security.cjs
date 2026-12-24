@@ -3,10 +3,37 @@ const path = require("node:path");
 
 const PLUGIN_ID = /^[a-z0-9][a-z0-9._-]*$/i;
 
+const RESERVED_PLUGIN_IDS = new Set([
+  "host",
+  "commands",
+  "shell",
+  "workspace",
+  "settings",
+  "plugins",
+  "markdown",
+  "html",
+  "source",
+  "toolbar",
+  "images",
+  "diagrams",
+  "find",
+  "export",
+  "theme",
+  "keys",
+]);
+
 function assertPluginId(id) {
   const value = String(id ?? "");
   if (!PLUGIN_ID.test(value)) {
     throw new Error(`无效的插件 id: ${value}`);
+  }
+  return value;
+}
+
+function assertInstallablePluginId(id) {
+  const value = assertPluginId(id);
+  if (RESERVED_PLUGIN_IDS.has(value.toLowerCase())) {
+    throw new Error(`插件 id 不能使用保留名称: ${value}`);
   }
   return value;
 }
@@ -55,6 +82,7 @@ async function assertNoSymlinks(dir) {
 module.exports = {
   PLUGIN_ID,
   assertPluginId,
+  assertInstallablePluginId,
   isInside,
   assertInside,
   pluginTarget,

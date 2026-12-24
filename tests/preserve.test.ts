@@ -29,6 +29,33 @@ describe("html preserve", () => {
     expect(restored).toContain("<script>window.__fromBody = true;</script>");
   });
 
+  it("does not rewrite script text inside textarea, attributes, or srcdoc", () => {
+    const source = `<iframe srcdoc="<p>inner</p>"></iframe><textarea><script>keep()</script></textarea><div title="<script>alert(1)</script>">标题属性</div>`;
+    const neutralized = neutralizeHtmlForEditing(source);
+    expect(neutralized).toContain('srcdoc="<p>inner</p>"');
+    expect(neutralized).toContain("<textarea><script>keep()</script></textarea>");
+    expect(neutralized).toContain('title="<script>alert(1)</script>"');
+    expect(restoreHtmlAfterEditing(neutralized)).toBe(source);
+  });
+
+  it("preserves full javascript URLs, including unquoted ones", () => {
+    const source = `<a href="javascript:alert(1)">x</a><a href=javascript:alert(2)>y</a>`;
+    const neutralized = neutralizeHtmlForEditing(source);
+    expect(neutralized).toContain('data-tinyeditor-href="javascript:alert(1)"');
+    expect(neutralized).toContain('data-tinyeditor-href="javascript:alert(2)"');
+    const restored = restoreHtmlAfterEditing(neutralized);
+    expect(restored).toContain('href="javascript:alert(1)"');
+    expect(restored).toContain('href="javascript:alert(2)"');
+  });
+
+  it("restores an unchanged srcdoc block after the browser escapes it", () => {
+    const original = `<iframe srcdoc="<p>inner</p>"></iframe><p>原文</p>`;
+    const edited = `<iframe srcdoc="&lt;p&gt;inner&lt;/p&gt;"></iframe><p>已编辑</p>`;
+    const preserved = preserveUnchangedBlocks(original, edited);
+    expect(preserved).toContain('srcdoc="<p>inner</p>"');
+    expect(preserved).toContain("<p>已编辑</p>");
+  });
+
   it("keeps script type, src, and other attributes through neutralize and restore", () => {
     const source = `<script type="module" src="app.js" defer></script><script type='application/json' id="data">{"ok":true}</script>`;
     const neutralized = neutralizeHtmlForEditing(source);

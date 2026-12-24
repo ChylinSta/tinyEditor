@@ -161,15 +161,17 @@ export const workspacePlugin: Plugin = {
             content: createEmptyHtmlDocument().replace("<h1>未命名文档</h1>\n<p>在此直接编辑页面内容。</p>", body),
             format,
             fileName: workspace.fileName.replace(/\.md$/i, ".html"),
-            filePath: workspace.filePath,
+            filePath: null,
           });
+          ui.toast("已转为 HTML，请另存为新文件");
         } else {
           await workspace.load({
             content,
             format: "markdown",
             fileName: workspace.fileName.replace(/\.html?$/i, ".md"),
-            filePath: workspace.filePath,
+            filePath: null,
           });
+          ui.toast("已转为 Markdown，请另存为新文件");
         }
         workspace.dirty = true;
         refreshChrome();

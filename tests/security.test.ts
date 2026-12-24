@@ -9,6 +9,7 @@ import { sanitizeSvg, stripEditorChrome } from "../src/sanitize";
 import { createFileAccess } from "../electron/file-access.cjs";
 import {
   assertNoSymlinks,
+  assertInstallablePluginId,
   assertPluginId,
   assertSafeZipEntry,
   pluginTarget,
@@ -86,6 +87,8 @@ describe("plugin install safety", () => {
     expect(() => assertPluginId("foo/../../etc")).toThrow(/无效的插件 id/);
     expect(() => pluginTarget("/tmp/plugins", "..")).toThrow(/无效的插件 id/);
     expect(pluginTarget("/tmp/plugins", "hello-tiny")).toBe(path.resolve("/tmp/plugins/hello-tiny"));
+    expect(() => assertInstallablePluginId("markdown")).toThrow(/保留名称/);
+    expect(() => assertInstallablePluginId("workspace")).toThrow(/保留名称/);
   });
 
   it("rejects zip-slip entries and symlink plugin trees", async () => {
@@ -147,6 +150,15 @@ describe("ipc file access", () => {
     await expect(access.assertReadable(include, "include")).resolves.toBe(await real(include));
     await expect(access.assertWritable(path.join(docs, "other.md"))).rejects.toThrow(/未授权/);
     expect(access.canOpen(note)).toBe(true);
+
+    const otherDir = path.join(root, "other");
+    await mkdir(otherDir, { recursive: true });
+    const other = path.join(otherDir, "next.md");
+    await writeFile(other, "# next");
+    access.grantDocument(other);
+    await expect(access.assertWritable(note)).rejects.toThrow(/未授权/);
+    await expect(access.assertReadable(asset, "image")).rejects.toThrow(/未授权/);
+    await expect(access.assertWritable(other)).resolves.toBe(path.resolve(other));
   });
 
   it("rejects document-directory symlinks that escape to other files", async () => {

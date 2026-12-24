@@ -26,9 +26,9 @@ interface Fiber {
 
 export class Context {
   readonly #services = new Map<string, unknown>();
-  private readonly listeners = new Map<string, Listener[]>();
-  private readonly fibers = new Map<string, Fiber>();
-  private current: Fiber | null = null;
+  readonly #listeners = new Map<string, Listener[]>();
+  readonly #fibers = new Map<string, Fiber>();
+  #current: Fiber | null = null;
   readonly logger = {
     info: (...args: unknown[]) => console.info("[tinyEditor]", ...args),
     warn: (...args: unknown[]) => console.warn("[tinyEditor]", ...args),
@@ -58,17 +58,17 @@ export class Context {
   }
 
   effect(disposer: Disposer): void {
-    if (this.current) this.current.disposers.push(disposer);
+    if (this.#current) this.#current.disposers.push(disposer);
   }
 
   on(event: string, listener: Listener): Disposer {
-    const list = this.listeners.get(event) ?? [];
+    const list = this.#listeners.get(event) ?? [];
     list.push(listener);
-    this.listeners.set(event, list);
+    this.#listeners.set(event, list);
     const off = () => {
-      const current = this.listeners.get(event);
+      const current = this.#listeners.get(event);
       if (!current) return;
-      this.listeners.set(
+      this.#listeners.set(
         event,
         current.filter((item) => item !== listener),
       );
@@ -78,19 +78,19 @@ export class Context {
   }
 
   emit(event: string, ...args: unknown[]): void {
-    for (const listener of [...(this.listeners.get(event) ?? [])]) {
+    for (const listener of [...(this.#listeners.get(event) ?? [])]) {
       listener(...args);
     }
   }
 
   async serial(event: string, ...args: unknown[]): Promise<void> {
-    for (const listener of [...(this.listeners.get(event) ?? [])]) {
+    for (const listener of [...(this.#listeners.get(event) ?? [])]) {
       await listener(...args);
     }
   }
 
   waterfall<T>(event: string, value: T, ...args: unknown[]): T {
-    const chain = [...(this.listeners.get(event) ?? [])];
+    const chain = [...(this.#listeners.get(event) ?? [])];
     const run = (index: number, current: T): T => {
       const listener = chain[index];
       if (!listener) return current;
@@ -100,33 +100,33 @@ export class Context {
   }
 
   async plugin(id: string, plugin: Plugin, config: Record<string, unknown> = {}): Promise<void> {
-    if (this.fibers.has(id)) await this.unload(id);
+    if (this.#fibers.has(id)) await this.unload(id);
     for (const dep of plugin.inject ?? []) {
       if (!this.#services.has(dep)) {
         throw new Error(`插件 ${plugin.name} 缺少依赖: ${dep}`);
       }
     }
     const fiber: Fiber = { id, plugin, disposers: [], active: true };
-    this.fibers.set(id, fiber);
-    const previous = this.current;
-    this.current = fiber;
+    this.#fibers.set(id, fiber);
+    const previous = this.#current;
+    this.#current = fiber;
     try {
       const result = await plugin.apply(this, config);
       if (typeof result === "function") fiber.disposers.push(result);
     } catch (error) {
-      this.current = previous;
+      this.#current = previous;
       await this.unload(id);
       throw error;
     }
-    this.current = previous;
+    this.#current = previous;
     this.emit("plugin/loaded", id);
   }
 
   async unload(id: string): Promise<void> {
-    const fiber = this.fibers.get(id);
+    const fiber = this.#fibers.get(id);
     if (!fiber) return;
     fiber.active = false;
-    this.fibers.delete(id);
+    this.#fibers.delete(id);
     for (const dispose of fiber.disposers.reverse()) {
       await dispose();
     }
@@ -134,11 +134,11 @@ export class Context {
   }
 
   listPlugins(): string[] {
-    return [...this.fibers.keys()];
+    return [...this.#fibers.keys()];
   }
 
   async dispose(): Promise<void> {
-    for (const id of [...this.fibers.keys()].reverse()) {
+    for (const id of [...this.#fibers.keys()].reverse()) {
       await this.unload(id);
     }
   }
