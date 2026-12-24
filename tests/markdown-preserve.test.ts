@@ -25,4 +25,17 @@ Hello world
     expect(preserved).toContain('Hello <span class="x">world</span>');
     expect(preserved).not.toContain("| a   | b   |");
   });
+
+  it("keeps format-only edits instead of restoring the original markup", () => {
+    expect(preserveMarkdown("# 往返改\n\n一段 **粗体** 文字\n", "# 往返改\n\n一段 粗体 文字\n")).toContain("一段 粗体 文字");
+    expect(preserveMarkdown("# 往返改\n\n一段 **粗体** 文字\n", "## 往返改\n\n一段 **粗体** 文字\n")).toContain("## 往返改");
+    expect(preserveMarkdown("一段 *斜体* 文字\n", "一段 斜体 文字\n")).toContain("一段 斜体 文字");
+    expect(preserveMarkdown("一段 `代码` 文字\n", "一段 代码 文字\n")).toContain("一段 代码 文字");
+    expect(preserveMarkdown('Hello <span class="x">world</span>\n', "Hello world\n")).toContain(
+      'Hello <span class="x">world</span>',
+    );
+    expect(preserveMarkdown('Hello <span class="x">world</span>\n', 'Hello <span class="y">world</span>\n')).toContain(
+      'class="y"',
+    );
+  });
 });

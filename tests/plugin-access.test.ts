@@ -56,7 +56,7 @@ describe("user plugin access", () => {
         ran.push(id);
       },
       list() {
-        return [];
+        return [{ id: "save", title: "保存" }];
       },
     };
     ctx.provide("commands", commands);
@@ -70,6 +70,7 @@ describe("user plugin access", () => {
         expect(() => limited.run("saveAs")).toThrow(/不能执行命令 saveAs/);
         expect(() => limited.run("toHtml")).toThrow(/不能执行命令 toHtml/);
         limited.run("save");
+        expect(() => limited.register("save", () => undefined, "覆盖保存")).toThrow(/不能覆盖命令 save/);
       },
     });
 

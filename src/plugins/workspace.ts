@@ -28,10 +28,20 @@ export const workspacePlugin: Plugin = {
       dirty: false,
       getContent() {
         ctx.emit("document/before-serialize");
-        if (workspace.view === "source") return ui.source.value;
-        if (workspace.format === "html") return html()?.getHtml() ?? ui.source.value;
+        if (workspace.view === "source") {
+          const content =
+            workspace.format === "markdown" ? preserveMarkdown(pristine, ui.source.value) : ui.source.value;
+          return content;
+        }
+        if (workspace.format === "html") {
+          const content = html()?.getHtml() ?? ui.source.value;
+          ctx.emit("document/after-serialize");
+          return content;
+        }
         const serialized = markdown()?.getMarkdown() ?? ui.source.value;
-        return preserveMarkdown(pristine, serialized);
+        const content = preserveMarkdown(pristine, serialized);
+        ctx.emit("document/after-serialize");
+        return content;
       },
       setDirty(dirty: boolean) {
         workspace.dirty = dirty;
@@ -140,10 +150,7 @@ export const workspacePlugin: Plugin = {
       async setView(view: ViewMode) {
         if (view === workspace.view) return;
         if (view === "source") {
-          ui.source.value =
-            workspace.format === "html"
-              ? html()?.getHtml() ?? ui.source.value
-              : preserveMarkdown(pristine, markdown()?.getMarkdown() ?? ui.source.value);
+          ui.source.value = workspace.getContent();
           markdown()?.unmount();
           html()?.unmount();
           ui.editorHost.classList.add("hidden");

@@ -23,6 +23,7 @@ export const imagesPlugin: Plugin = {
       } else {
         markdown()?.editor?.chain().focus().setImage({ src, alt: file.name }).run();
       }
+      await resolveWhenReady();
       ui.toast("已插入图片");
     };
 
@@ -75,13 +76,25 @@ export const imagesPlugin: Plugin = {
     ctx.on("document/before-serialize", () => {
       restoreLocalImages();
     });
+    ctx.on("document/after-serialize", () => {
+      void resolveWhenReady();
+    });
 
     async function resolveWhenReady() {
       await resolveLocalImages();
       const editor = html()?.editor;
       if (!editor) return;
       await editor.whenReady();
+      bindFrameImages(editor.iframe.contentDocument);
       await resolveLocalImages();
+    }
+
+    function bindFrameImages(doc: Document | null) {
+      if (!doc || doc.documentElement.dataset.tinyeditorImages === "1") return;
+      doc.documentElement.dataset.tinyeditorImages = "1";
+      doc.addEventListener("paste", onPaste);
+      doc.addEventListener("drop", onDrop);
+      doc.addEventListener("dragover", onDragOver);
     }
 
     async function resolveLocalImages() {
@@ -96,7 +109,7 @@ export const imagesPlugin: Plugin = {
         const abs = joinPath(workspace.filePath, src);
         try {
           image.setAttribute("src", await host.readBinary(abs));
-          image.setAttribute("data-src", src);
+          image.setAttribute("data-tinyeditor-src", src);
         } catch {
           // keep original src
         }
@@ -108,8 +121,10 @@ export const imagesPlugin: Plugin = {
       const frameDoc = html()?.editor?.iframe.contentDocument;
       const frameImages = frameDoc ? [...frameDoc.querySelectorAll("img")] : [];
       for (const image of [...images, ...frameImages]) {
-        const original = image.getAttribute("data-src");
-        if (original) image.setAttribute("src", original);
+        const original = image.getAttribute("data-tinyeditor-src");
+        if (!original) continue;
+        image.setAttribute("src", original);
+        image.removeAttribute("data-tinyeditor-src");
       }
     }
   },

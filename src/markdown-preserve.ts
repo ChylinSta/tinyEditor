@@ -5,22 +5,51 @@ export function preserveMarkdown(original: string, edited: string): string {
 
   const used = new Set<number>();
   const restored = editedBlocks.map((block, index) => {
-    const signature = markdownSignature(block);
-    const exact = originalBlocks.findIndex((item, itemIndex) => !used.has(itemIndex) && markdownSignature(item) === signature);
-    if (exact !== -1) {
-      used.add(exact);
-      return originalBlocks[exact] ?? block;
-    }
-    const sameSlot = originalBlocks.length === editedBlocks.length ? originalBlocks[index] : undefined;
-    if (sameSlot && markdownSignature(sameSlot) === signature) {
+    const sameSlot = originalBlocks[index];
+    if (sameSlot && !used.has(index) && canRestoreOriginal(sameSlot, block) && originalBlocks.length === editedBlocks.length) {
       used.add(index);
       return sameSlot;
+    }
+    const match = originalBlocks.findIndex((item, itemIndex) => !used.has(itemIndex) && canRestoreOriginal(item, block));
+    if (match !== -1) {
+      used.add(match);
+      return originalBlocks[match] ?? block;
     }
     return block;
   });
 
   const trailing = original.endsWith("\n") || edited.endsWith("\n") ? "\n" : "";
   return `${restored.join("\n\n")}${trailing}`;
+}
+
+function canRestoreOriginal(original: string, edited: string): boolean {
+  const normalizedOriginal = normalizeSerializerNoise(original);
+  const normalizedEdited = normalizeSerializerNoise(edited);
+  if (normalizedOriginal === normalizedEdited) return true;
+  if (!/<[a-zA-Z][^>]*>/.test(original)) return false;
+  return normalizeSerializerNoise(stripTags(original)) === normalizedEdited;
+}
+
+function normalizeSerializerNoise(block: string): string {
+  const kind = blockKind(block);
+  if (kind === "table") {
+    return block
+      .split("\n")
+      .map((line) =>
+        line
+          .split("|")
+          .map((cell) => cell.trim())
+          .join("|"),
+      )
+      .join("\n")
+      .trim();
+  }
+  if (kind === "fence") return block.replace(/\s+$/, "");
+  return block.replace(/[ \t]+$/gm, "").trim();
+}
+
+function stripTags(block: string): string {
+  return block.replace(/<[^>]+>/g, "");
 }
 
 function splitMarkdownBlocks(source: string): string[] {
@@ -56,18 +85,6 @@ function splitMarkdownBlocks(source: string): string[] {
   }
   flush();
   return blocks;
-}
-
-function markdownSignature(block: string): string {
-  const text = block
-    .replace(/<[^>]+>/g, "")
-    .replace(/\|/g, " ")
-    .replace(/:?-{3,}:?/g, " ")
-    .replace(/[#>*_`~\-]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
-  return `${blockKind(block)}|${text}`;
 }
 
 function blockKind(block: string): string {

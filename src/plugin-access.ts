@@ -82,6 +82,7 @@ function limitCommands(commands: CommandService): CommandService {
   return {
     register(id, handler, title) {
       if (BLOCKED_COMMANDS.has(id)) throw new Error(`用户插件不能注册命令 ${id}`);
+      if (commands.list().some((item) => item.id === id)) throw new Error(`用户插件不能覆盖命令 ${id}`);
       commands.register(id, handler, title);
     },
     run(id, ...args) {
