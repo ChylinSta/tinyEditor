@@ -97,10 +97,58 @@ function applyVisibleEdit(original: string, originalVisible: string, editedVisib
   const end = markdownIndexForVisible(original, originalVisible.length - suffix, false);
   if (start > end) start = markdownIndexForVisible(original, prefix, false);
   if (start < 0 || end < start) return editedVisible;
-  if (crossesTagBoundary(original, start, end)) return editedVisible;
+  if (crossesTagBoundary(original, start, end)) {
+    const preserved = preserveCrossTagEdit(original, originalVisible, editedVisible, prefix, suffix);
+    return preserved ?? editedVisible;
+  }
   const next = `${original.slice(0, start)}${editedVisible.slice(prefix, editedVisible.length - suffix)}${original.slice(end)}`;
   if (!isWellFormedInline(next) || visibleText(next) !== editedVisible) return editedVisible;
   return next;
+}
+
+function preserveCrossTagEdit(
+  original: string,
+  originalVisible: string,
+  editedVisible: string,
+  prefix: number,
+  suffix: number,
+): string | null {
+  const pair = singleTagPair(original);
+  if (!pair) return null;
+  const editTo = originalVisible.length - suffix;
+  if (editTo <= pair.open || prefix >= pair.close) return null;
+  if (prefix < pair.open) return null;
+  const replacement = editedVisible.slice(prefix, editedVisible.length - suffix);
+  const outsideAfter = Math.max(0, editTo - pair.close);
+  if (replacement.length < outsideAfter) return null;
+  const inside = replacement.slice(0, replacement.length - outsideAfter);
+  if (!inside) return null;
+  const after = `${replacement.slice(inside.length)}${originalVisible.slice(editTo)}`;
+  const before = editedVisible.slice(0, pair.open);
+  const next = `${before}${pair.openRaw}${inside}${pair.closeRaw}${after}`;
+  if (!isWellFormedInline(next) || visibleText(next) !== editedVisible) return null;
+  return next;
+}
+
+function singleTagPair(markdown: string): { open: number; close: number; openRaw: string; closeRaw: string } | null {
+  const tags: Array<{ raw: string; index: number; closing: boolean; name: string }> = [];
+  let visible = 0;
+  let index = 0;
+  while (index < markdown.length) {
+    if (markdown[index] === "<") {
+      const close = markdown.indexOf(">", index);
+      if (close === -1) break;
+      const raw = markdown.slice(index, close + 1);
+      const name = raw.match(/^<\/?([a-zA-Z][\w:-]*)/)?.[1]?.toLowerCase() ?? "";
+      tags.push({ raw, index: visible, closing: raw.startsWith("</"), name });
+      index = close + 1;
+      continue;
+    }
+    visible += 1;
+    index += 1;
+  }
+  if (tags.length !== 2 || tags[0]?.closing || !tags[1]?.closing || tags[0].name !== tags[1].name) return null;
+  return { open: tags[0].index, close: tags[1].index, openRaw: tags[0].raw, closeRaw: tags[1].raw };
 }
 
 function crossesTagBoundary(markdown: string, start: number, end: number): boolean {

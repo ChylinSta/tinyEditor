@@ -306,9 +306,48 @@ Hello <span class="x">world</span>
     const saved = editMarkdown('Hello <span class="x">world</span> extra\n', (editor) => {
       replaceText(editor, "world extra", "WORLD EXTRA");
     });
-    expect(saved).toContain("Hello WORLD EXTRA");
+    expect(saved).toContain('Hello <span class="x">WORLD</span> EXTRA');
     expect(saved).not.toContain("WORLD EXTRA</span>");
     expect(visibleOf(saved)).toContain("Hello WORLD EXTRA");
+  });
+
+  it("does not split a single-character paragraph that contains inline HTML", () => {
+    for (const lead of ["A", "I", "1", "中"]) {
+      const saved = editMarkdown(`${lead} <span class="x">world</span>\n`, (editor) => {
+        replaceText(editor, lead, "B");
+      });
+      expect(saved).toContain(`B <span class="x">world</span>`);
+      expect(saved).not.toMatch(/B\n+\s*<span/);
+    }
+  });
+
+  it("does not let an unclosed HTML block swallow the next paragraph", () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const editor = createMarkdownEditor(host, "<div>\nhello\n\n后一段\n", () => {});
+    stampMarkdownBlocks(editor, "<div>\nhello\n\n后一段\n");
+    const types: string[] = [];
+    editor.state.doc.forEach((node) => types.push(`${node.type.name}:${node.textContent}`));
+    expect(types.some((item) => item.startsWith("paragraph:后一段"))).toBe(true);
+    expect(types.some((item) => item.includes("后一段") && item.startsWith("rawHtmlBlock"))).toBe(false);
+    replaceText(editor, "后一段", "后一段改");
+    const saved = serializePreservedMarkdown(editor);
+    expect(saved).toContain("<div>");
+    expect(saved).toContain("hello");
+    expect(saved).toContain("后一段改");
+    editor.destroy();
+    host.remove();
+  });
+
+  it("lets the user edit text inside a raw HTML block", () => {
+    const saved = editMarkdown("<div>\nhello\n\nworld\n</div>\n\n后一段\n", (editor) => {
+      replaceText(editor, "hello", "hallo");
+    });
+    expect(saved).toContain("hallo");
+    expect(saved).toContain("<div>");
+    expect(saved).toContain("</div>");
+    expect(saved).toContain("后一段");
+    expect(saved).not.toContain("hello");
   });
 
   it("keeps HTML blocks, references, footnotes, and front matter on dirty save", () => {

@@ -95,6 +95,10 @@ export function serializePreservedMarkdown(editor: Editor): string {
   const parts: string[] = [];
   topLevelNodes(editor).forEach(({ node }) => {
     const serialized = serializeNode(editor, node);
+    if (node.type.name === "rawHtmlBlock") {
+      parts.push(serialized);
+      return;
+    }
     const original = typeof node.attrs.teOriginal === "string" ? node.attrs.teOriginal : "";
     const loaded = typeof node.attrs.teLoaded === "string" ? node.attrs.teLoaded : "";
     if (original && loaded && sameSerializedBlock(serialized, loaded)) {
@@ -125,6 +129,7 @@ function topLevelNodes(editor: Editor): Array<{ node: ProseMirrorNode; pos: numb
 }
 
 function serializeNode(editor: Editor, node: ProseMirrorNode): string {
+  if (node.type.name === "rawHtmlBlock") return node.textContent || String(node.attrs.raw ?? "");
   const manager = editor.storage.markdown?.manager as
     | { renderNodeToMarkdown(node: unknown, parent?: unknown): string }
     | undefined;
