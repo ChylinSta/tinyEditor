@@ -1,3 +1,4 @@
+import { closeHistory } from "@tiptap/pm/history";
 import { describe, expect, it } from "vitest";
 import { serializePreservedMarkdown, stampMarkdownBlocks } from "../src/markdown-block-meta";
 import { createMarkdownEditor } from "../src/markdown-editor";
@@ -709,6 +710,40 @@ Hello <span class="x">world</span>
         typeAcross(editor, "orld extra", "ORLD EXTRA");
       }),
     ).toBe('Hello <span class="x">wORLD</span> EXTRA\n');
+    expect(
+      editMarkdown('Hello <span class="x">world</span> extra\n', (editor) => {
+        typeAcross(editor, "world extra", "WORLD EXTRA");
+        editor.view.dispatch(closeHistory(editor.state.tr));
+        const cursor = editor.state.selection.from;
+        editor.view.dispatch(editor.state.tr.insertText("Z", cursor, cursor));
+        editor.commands.undo();
+        editor.commands.undo();
+        editor.commands.redo();
+      }),
+    ).toBe('Hello <span class="x">WORLD</span> EXTRA\n');
+    expect(
+      editMarkdown("Hello <b>world</b> extra\n", (editor) => {
+        typeAcross(editor, "world extra", "WORLD EXTRA");
+        editor.view.dispatch(closeHistory(editor.state.tr));
+        const cursor = editor.state.selection.from;
+        editor.view.dispatch(editor.state.tr.insertText("XYZ", cursor, cursor));
+        editor.commands.undo();
+        editor.commands.undo();
+        editor.commands.redo();
+        editor.commands.redo();
+      }),
+    ).toBe("Hello <b>WORLD</b> EXTRAXYZ\n");
+    expect(
+      editMarkdown('Hello <a href="https://x.test">world</a> extra\n', (editor) => {
+        replaceAcross(editor, "world extra", "WORLD EXTRA");
+        editor.view.dispatch(closeHistory(editor.state.tr));
+        const cursor = editor.state.selection.from;
+        editor.view.dispatch(editor.state.tr.insertText("Z", cursor, cursor));
+        editor.commands.undo();
+        editor.commands.undo();
+        editor.commands.redo();
+      }),
+    ).toBe('Hello <a href="https://x.test">WORLD</a> EXTRA\n');
     expect(editMarkdown("<div></div>\n\n后一段\n", () => {})).toBe("<div></div>\n\n后一段\n");
     expect(typeIntoEmptyHtml("<div></div>\n\n后一段\n", "next")).toBe("<div>next</div>\n\n后一段\n");
     expect(typeIntoEmptyHtml("<p></p>\n\n后一段\n", "next")).toBe("<p>next</p>\n\n后一段\n");

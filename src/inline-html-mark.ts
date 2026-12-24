@@ -1,5 +1,6 @@
 import { Mark } from "@tiptap/core";
 import type { Mark as ProseMirrorMark } from "@tiptap/pm/model";
+import { isHistoryTransaction } from "@tiptap/pm/history";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 
 type PendingRewrite = {
@@ -31,6 +32,9 @@ export const InlineHtmlMark = Mark.create({
           if (!transactions.some((transaction) => transaction.docChanged)) return null;
           const markType = newState.schema.marks.inlineHtml;
           if (!markType) return null;
+          if (transactions.some((transaction) => isHistoryTransaction(transaction))) {
+            return rewriteKey.getState(newState) ? newState.tr.setMeta(rewriteKey, null) : null;
+          }
           const { from, to } = oldState.selection;
           let pending = rewriteKey.getState(oldState) ?? null;
           if (from !== to) {
