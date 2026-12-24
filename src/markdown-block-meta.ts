@@ -107,7 +107,7 @@ export function serializePreservedMarkdown(editor: Editor): string {
     }
     const restoreHtml = nodeHasInlineHtml(node) || /<[a-zA-Z!/?]/.test(serialized);
     const preserved = original ? preserveEditedBlock(original, serialized, restoreHtml) : decodeCommentEntities(serialized);
-    parts.push(restoreLiteralTags(node.textContent, preserved));
+    parts.push(restoreOriginalEntities(original, restoreLiteralTags(node.textContent, preserved)));
   });
   const body = parts.filter((part) => part.length > 0).join("\n\n");
   const serialized = body ? `${body}\n` : "";
@@ -128,6 +128,24 @@ function topLevelNodes(editor: Editor): Array<{ node: ProseMirrorNode; pos: numb
     nodes.pop();
   }
   return nodes;
+}
+
+function restoreOriginalEntities(original: string, saved: string): string {
+  if (!original) return saved;
+  let next = saved;
+  for (const entity of original.match(/&(?:#\d+|#x[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]+);/g) ?? []) {
+    const escaped = entity.replace(/&/g, "&amp;");
+    if (next.includes(escaped)) next = next.split(escaped).join(entity);
+    const decoded = decodeEntity(entity);
+    if (decoded !== entity && next.includes(decoded) && !original.includes(decoded)) next = next.split(decoded).join(entity);
+  }
+  return next;
+}
+
+function decodeEntity(entity: string): string {
+  const textarea = document.createElement("textarea");
+  textarea.innerHTML = entity;
+  return textarea.value;
 }
 
 function restoreLiteralTags(text: string, markdown: string): string {

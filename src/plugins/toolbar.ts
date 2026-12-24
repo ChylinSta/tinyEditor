@@ -58,6 +58,16 @@ export const toolbarPlugin: Plugin = {
       return found;
     }
 
+    function stripNamedTags(
+      attrs: { open: string; close: string },
+      names: string[],
+    ): { open: string; close: string } | null {
+      const drop = new RegExp(`</?(?:${names.join("|")})\\b[^>]*>`, "gi");
+      const open = attrs.open.replace(drop, "");
+      const close = attrs.close.replace(drop, "");
+      return open && close ? { open, close } : null;
+    }
+
     function unsetHtmlMarks(editor: NonNullable<ReturnType<typeof markdown>>["editor"], names: string[]): void {
       if (!editor) return;
       const marks = htmlMarksInSelection(editor, names);
@@ -67,6 +77,8 @@ export const toolbarPlugin: Plugin = {
         const type = editor.schema.marks.inlineHtml;
         if (!type) return;
         tr = tr.removeMark(from, to, type.create(attrs));
+        const next = stripNamedTags(attrs, names);
+        if (next) tr = tr.addMark(from, to, type.create(next));
       });
       editor.view.dispatch(tr);
       editor.commands.focus();

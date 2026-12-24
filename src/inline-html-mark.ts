@@ -37,10 +37,17 @@ export const InlineHtmlMark = Mark.create({
             if (range.from <= from && range.to >= to) return;
             const before = Math.max(0, range.from - from);
             const after = Math.max(0, to - range.to);
-            const start = from + before;
-            const end = from + inserted - after;
+            const oldText = oldState.doc.textBetween(from, to, "", "");
+            const newText = newState.doc.textBetween(from, from + inserted, "", "");
+            const prefix = oldText.slice(0, before);
+            const suffix = after ? oldText.slice(oldText.length - after) : "";
+            const reliable = newText.startsWith(prefix) && newText.endsWith(suffix) && newText.length >= prefix.length + suffix.length;
             tr = tr.removeMark(from, from + inserted, range.mark);
-            if (start < end) tr = tr.addMark(start, end, range.mark);
+            if (reliable) {
+              const start = from + prefix.length;
+              const end = from + newText.length - suffix.length;
+              if (start < end) tr = tr.addMark(start, end, range.mark);
+            }
             changed = true;
           });
           return changed ? tr : null;
@@ -136,17 +143,37 @@ function reorderInlineHtmlMarks(state: { doc: import("@tiptap/pm/model").Node; t
     const html = node.marks.filter((mark) => mark.type === markType);
     if (html.length < 2) return;
     const parent = state.doc.resolve(pos).parent;
-    const sorted = [...html].sort((left, right) => markSpan(parent, right) - markSpan(parent, left));
-    if (sorted.every((mark, index) => mark.eq(html[index]))) return;
+    const sorted = [...html]
+      .map((mark, index) => ({ mark, index }))
+      .sort((left, right) => markSpan(parent, right.mark) - markSpan(parent, left.mark) || right.index - left.index)
+      .map((item) => item.mark);
+    const merged = mergeEqualHtmlMarks(parent, sorted, markType);
+    if (merged.length === html.length && merged.every((mark, index) => mark.eq(html[index]))) return;
     html.forEach((mark) => {
       tr = tr.removeMark(pos, pos + node.nodeSize, mark);
     });
-    sorted.forEach((mark) => {
+    merged.forEach((mark) => {
       tr = tr.addMark(pos, pos + node.nodeSize, mark);
     });
     changed = true;
   });
   return changed ? tr : null;
+}
+
+function mergeEqualHtmlMarks(
+  parent: import("@tiptap/pm/model").Node,
+  marks: import("@tiptap/pm/model").Mark[],
+  markType: import("@tiptap/pm/model").MarkType,
+): import("@tiptap/pm/model").Mark[] {
+  if (marks.length < 2) return marks;
+  const spans = marks.map((mark) => markSpan(parent, mark));
+  if (spans.some((span) => span !== spans[0])) return marks;
+  return [
+    markType.create({
+      open: marks.map((mark) => String(mark.attrs.open ?? "")).join(""),
+      close: [...marks].reverse().map((mark) => String(mark.attrs.close ?? "")).join(""),
+    }),
+  ];
 }
 
 function markSpan(parent: import("@tiptap/pm/model").Node, mark: import("@tiptap/pm/model").Mark): number {

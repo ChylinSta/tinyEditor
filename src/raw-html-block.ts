@@ -26,7 +26,7 @@ export const RawHtmlBlock = Node.create({
       dom.className = "te-html-block";
       const paint = (raw: string, source: boolean) => {
         dom.replaceChildren();
-        if (source || !canRenderHtml(raw) || !sanitizeHtml(raw).replace(/<[^>]+>/g, "").trim()) {
+        if (source || !canRenderHtml(raw) || !hasVisibleHtml(raw)) {
           if (/^<!--/.test(raw.trim()) && !raw.includes("-->")) {
             const label = document.createElement("div");
             label.className = "te-html-source-label";
@@ -53,11 +53,16 @@ export const RawHtmlBlock = Node.create({
         const current = editor.state.doc.nodeAt(pos);
         if (!current || current.type.name !== "rawHtmlBlock") return;
         const currentRaw = String(current.attrs.raw ?? "");
-        const source = Boolean(current.attrs.source) || !canRenderHtml(currentRaw) || !sanitizeHtml(currentRaw).replace(/<[^>]+>/g, "").trim();
+        const source = Boolean(current.attrs.source) || !canRenderHtml(currentRaw) || !hasVisibleHtml(currentRaw);
         const rendered = dom.querySelector(".te-html-render");
         const raw = String(current.attrs.raw ?? "");
         const next = source ? (dom.textContent ?? "") : rendered ? applyRenderedHtml(raw, rendered) : raw;
         if (next === null) {
+          const fallback = rendered ? fallbackRenderedHtml(raw, rendered) : null;
+          if (fallback !== null) {
+            editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, raw: fallback }));
+            return;
+          }
           editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, source: true }));
           return;
         }
@@ -65,6 +70,14 @@ export const RawHtmlBlock = Node.create({
         editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, raw: next }));
       };
       dom.addEventListener("input", commit);
+      dom.addEventListener("keyup", commit);
+      dom.addEventListener("keydown", (event) => {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+          event.preventDefault();
+          if (event.shiftKey) editor.commands.redo();
+          else editor.commands.undo();
+        }
+      });
       dom.addEventListener("dblclick", () => {
         const pos = getPos();
         if (typeof pos !== "number") return;
@@ -107,7 +120,7 @@ export const RawHtmlBlock = Node.create({
     const raw = String(token.raw ?? "").replace(/\n+$/, "");
     return {
       type: "rawHtmlBlock",
-      attrs: { raw, source: !canRenderHtml(raw) || !sanitizeHtml(raw).replace(/<[^>]+>/g, "").trim() },
+      attrs: { raw, source: !canRenderHtml(raw) || !hasVisibleHtml(raw) },
     };
   },
   renderMarkdown(node) {
@@ -158,16 +171,23 @@ export function canMapRenderedHtml(raw: string, rendered: ParentNode): boolean {
 export function applyRenderedHtml(raw: string, rendered: ParentNode): string | null {
   const expectedRoot = parseHtml(sanitizeHtml(raw));
   const expected = htmlTextNodes(expectedRoot);
-  const actual = alignRenderedTexts(expectedRoot.content, rendered);
+  const aligned = alignRenderedTexts(expectedRoot.content, rendered);
+  const actual = aligned && aligned.length === expected.length ? aligned : alignTextsInOrder(expected, visibleRenderedTexts(rendered));
   if (!actual || expected.length !== actual.length) return null;
   if (!expected.length) return actual.length ? null : raw;
   if (expected.every((text, index) => text === actual[index])) return raw;
   return replaceRawTextNodes(raw, expected, actual);
 }
 
+export function hasVisibleHtml(raw: string): boolean {
+  const sanitized = sanitizeHtml(raw);
+  if (sanitized.replace(/<[^>]+>/g, "").trim()) return true;
+  return /<(hr|img|br|svg|video|audio|canvas|table|div|p|span|section)\b/i.test(sanitized);
+}
+
 export function sanitizeHtml(raw: string): string {
   const template = document.createElement("template");
-  template.innerHTML = raw;
+  template.innerHTML = protectProcessingInstructions(raw);
   template.content.querySelectorAll("script,style,iframe,object,embed,form,meta,base,link").forEach((node) => node.remove());
   template.content.querySelectorAll("*").forEach((element) => {
     element.removeAttribute("contenteditable");
@@ -178,6 +198,36 @@ export function sanitizeHtml(raw: string): string {
     }
   });
   return template.innerHTML;
+}
+
+function protectProcessingInstructions(raw: string): string {
+  return raw.replace(/<\?[\s\S]*?\?>/g, (pi) => `<!--TEPI:${encodeURIComponent(pi)}-->`);
+}
+
+function fallbackRenderedHtml(raw: string, rendered: ParentNode): string | null {
+  const clone = rendered.cloneNode(true) as ParentNode;
+  clone.querySelectorAll("br").forEach((node) => {
+    if (!node.previousSibling && !node.nextSibling) node.remove();
+  });
+  const mapped = applyRenderedHtml(raw, clone);
+  if (mapped !== null) return mapped;
+  if (!(rendered.textContent ?? "").replace(/\u00a0/g, " ").trim()) return clearRawTextNodes(raw);
+  return null;
+}
+
+function clearRawTextNodes(raw: string): string {
+  let next = "";
+  let cursor = 0;
+  while (cursor < raw.length) {
+    if (raw[cursor] === "<") {
+      const end = skipRawTag(raw, cursor);
+      next += raw.slice(cursor, end);
+      cursor = end;
+      continue;
+    }
+    while (cursor < raw.length && raw[cursor] !== "<") cursor += 1;
+  }
+  return next;
 }
 
 function htmlBlockKind(line: string, allowType7: boolean): { end: "close" | "blank"; close: string } | null {
@@ -226,7 +276,7 @@ function continueClosedHtml(lines: string[], blankIndex: number): string | null 
 
 function parseHtml(raw: string): HTMLTemplateElement {
   const template = document.createElement("template");
-  template.innerHTML = raw;
+  template.innerHTML = protectProcessingInstructions(raw);
   return template;
 }
 
@@ -314,6 +364,29 @@ function skipRawTag(raw: string, index: number): number {
   return raw.length;
 }
 
+function visibleRenderedTexts(root: ParentNode): string[] {
+  return htmlTextNodes(root).filter((text) => text.replace(/\u00a0/g, " ").trim());
+}
+
+function alignTextsInOrder(expected: string[], actual: string[]): string[] | null {
+  const next = expected.map(() => "");
+  let actualIndex = 0;
+  for (let index = 0; index < expected.length; index += 1) {
+    const current = actual[actualIndex];
+    if (current === undefined) break;
+    if (current === expected[index]) {
+      next[index] = current;
+      actualIndex += 1;
+      continue;
+    }
+    const later = expected.slice(index + 1).includes(current);
+    if (later) continue;
+    next[index] = current;
+    actualIndex += 1;
+  }
+  return actualIndex === actual.length ? next : null;
+}
+
 function alignRenderedTexts(expected: ParentNode, actual: ParentNode): string[] | null {
   const expectedKids = significantChildren(expected);
   const actualKids = significantChildren(actual);
@@ -334,7 +407,22 @@ function alignRenderedTexts(expected: ParentNode, actual: ParentNode): string[] 
       expectedIndex += 1;
       continue;
     }
+    if (right?.nodeType === 1 && (right as Element).tagName === "BR" && left?.nodeType !== 1) {
+      actualIndex += 1;
+      continue;
+    }
+    if (left?.nodeType === 3 && (!right || isPlaceholderBreak(right) || isEmptyElement(right))) {
+      texts.push(right?.nodeType === 3 ? (right.textContent ?? "") : "");
+      expectedIndex += 1;
+      if (right) actualIndex += 1;
+      continue;
+    }
     if (!left || !right || left.nodeType !== 1 || right.nodeType !== 1) return null;
+    if ((left as Element).tagName === "BR" && (right as Element).tagName === "BR") {
+      expectedIndex += 1;
+      actualIndex += 1;
+      continue;
+    }
     if ((left as Element).tagName !== (right as Element).tagName) return null;
     const nested = alignRenderedTexts(left as unknown as ParentNode, right as unknown as ParentNode);
     if (!nested) return null;
@@ -343,6 +431,14 @@ function alignRenderedTexts(expected: ParentNode, actual: ParentNode): string[] 
     actualIndex += 1;
   }
   return texts;
+}
+
+function isPlaceholderBreak(node: ChildNode): boolean {
+  return node.nodeType === 1 && (node as Element).tagName === "BR";
+}
+
+function isEmptyElement(node: ChildNode): boolean {
+  return node.nodeType === 1 && !(node.textContent ?? "").trim() && !(node as Element).querySelector("img, hr, br");
 }
 
 function significantChildren(root: ParentNode): ChildNode[] {

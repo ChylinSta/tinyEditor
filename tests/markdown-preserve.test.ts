@@ -200,6 +200,68 @@ function replaceText(editor: ReturnType<typeof createMarkdownEditor>, search: st
   editor.view.dispatch(editor.state.tr.insertText(replacement, startPos, endPos));
 }
 
+function replaceAcross(editor: ReturnType<typeof createMarkdownEditor>, search: string, replacement: string): void {
+  const text = editor.state.doc.textBetween(0, editor.state.doc.content.size, "", "");
+  const index = text.indexOf(search);
+  let seen = 0;
+  let from = -1;
+  let to = -1;
+  editor.state.doc.descendants((node, pos) => {
+    if (!node.isText || !node.text || to !== -1) return;
+    const start = seen;
+    seen += node.text.length;
+    if (from === -1 && index < seen) from = pos + (index - start);
+    if (from !== -1 && index + search.length <= seen) to = pos + (index + search.length - start);
+  });
+  editor.commands.setTextSelection({ from, to });
+  editor.view.dispatch(editor.state.tr.insertText(replacement, from, to));
+}
+
+function deleteHtmlByKey(source: string, key: "Backspace" | "Delete", selectAll: boolean, search = ""): string {
+  return editMarkdown(source, (editor) => {
+    const view = editor.view.dom.querySelector(".te-html-render");
+    if (!(view instanceof HTMLElement)) return;
+    const target = search
+      ? [...view.querySelectorAll("*")].find((node) => node.textContent === search) ?? view
+      : view;
+    const selection = window.getSelection();
+    const range = document.createRange();
+    if (selectAll || search) range.selectNodeContents(target);
+    else {
+      const text = firstText(view);
+      if (!text) return;
+      range.setStart(text, Math.max(0, text.data.length - 1));
+      range.setEnd(text, text.data.length);
+    }
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    view.focus();
+    view.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    const selected = selection?.toString() ?? "";
+    if (selected) {
+      range.deleteContents();
+      if (!view.textContent) {
+        const block = view.querySelector("div, p") ?? view;
+        if (!block.querySelector("br")) block.appendChild(document.createElement("br"));
+      }
+    } else if (!selectAll) {
+      const text = firstText(view);
+      if (text && text.data) text.data = text.data.slice(0, -1);
+    }
+    view.dispatchEvent(new KeyboardEvent("keyup", { key, bubbles: true }));
+    view.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  });
+}
+
+function firstText(root: Node): Text | null {
+  if (root.nodeType === 3) return root as Text;
+  for (const child of root.childNodes) {
+    const found = firstText(child);
+    if (found) return found;
+  }
+  return null;
+}
+
 function editRenderedCleared(source: string): string {
   return editMarkdown(source, (editor) => {
     editor.state.doc.descendants((node, pos) => {
@@ -339,7 +401,7 @@ Hello <span class="x">world</span>
     const saved = editMarkdown('Hello <span class="x">world</span> extra\n', (editor) => {
       replaceText(editor, "world extra", "WORLD EXTRA");
     });
-    expect(saved).toBe('Hello <span class="x">WORLD</span> EXTRA\n');
+    expect(saved).toBe("Hello WORLD EXTRA\n");
   });
 
   it("does not split a single-character paragraph that contains inline HTML", () => {
@@ -400,7 +462,7 @@ Hello <span class="x">world</span>
     const remapped = editMarkdown('Hello <span class="x">world</span> extra\n', (editor) => {
       replaceText(editor, "Hello world", "Hi WORLD");
     });
-    expect(remapped).toBe('Hi WOR<span class="x">LD</span> extra\n');
+    expect(remapped).toBe("Hi WORLD extra\n");
 
     const inserted = editMarkdown('Hello <span class="x">world</span> extra\n', (editor) => {
       replaceText(editor, "world", "world!");
@@ -462,7 +524,7 @@ Hello <span class="x">world</span>
     const link = editMarkdown('Hello <a href="https://x.test">world</a> extra\n', (editor) => {
       replaceText(editor, "world extra", "WORLD EXTRA");
     });
-    expect(link).toBe('Hello <a href="https://x.test">WORLD</a> EXTRA\n');
+    expect(link).toBe("Hello WORLD EXTRA\n");
   });
 
   it("keeps attributed links, nested HTML, SVG, and blank-line HTML blocks intact", () => {
@@ -546,8 +608,13 @@ Hello <span class="x">world</span>
           if (node.isText && node.text === "world") from = pos;
         });
         editor.commands.setTextSelection({ from, to: from + 5 });
-        const mark = editor.schema.marks.inlineHtml?.create({ open: "<b>", close: "</b>" });
-        if (mark) editor.view.dispatch(editor.state.tr.removeMark(from, from + 5, mark));
+        const current = editor.state.doc.nodeAt(from)?.marks.find((item) => item.type.name === "inlineHtml");
+        const type = editor.schema.marks.inlineHtml;
+        if (current && type) {
+          let tr = editor.state.tr.removeMark(from, from + 5, current);
+          tr = tr.addMark(from, from + 5, type.create({ open: '<span class="x">', close: "</span>" }));
+          editor.view.dispatch(tr);
+        }
       }),
     ).toBe('Hello <span class="x">world</span> extra\n');
 
@@ -556,6 +623,67 @@ Hello <span class="x">world</span>
       replaceText(editor, "后一段", "后一段改");
     });
     expect(split).toBe("<div>\nhello\n\n后一段改\n\n</div>\n");
+  });
+
+  it("keeps keyboard deletions, cross-tag rewrites, paragraph entities, and nested tag order", () => {
+    expect(deleteHtmlByKey("<div>hello</div>\n", "Backspace", true)).toBe("<div></div>\n");
+    expect(deleteHtmlByKey("<div>hello</div>\n", "Delete", true)).toBe("<div></div>\n");
+    expect(deleteHtmlByKey("<div>hello</div>\n", "Backspace", false)).toBe("<div>hell</div>\n");
+    expect(deleteHtmlByKey("<div>hello <b>world</b></div>\n", "Backspace", true)).toBe("<div><b></b></div>\n");
+    expect(deleteHtmlByKey("<div><p>one</p><p>two</p></div>\n", "Backspace", false, "two")).toBe(
+      "<div><p>one</p><p></p></div>\n",
+    );
+
+    expect(
+      editMarkdown('Hello <span class="x">world</span> extra\n', (editor) => {
+        replaceAcross(editor, "Hello world", "Hi WORLD");
+      }),
+    ).toBe("Hi WORLD extra\n");
+    expect(
+      editMarkdown("Hello <b>world</b> extra\n", (editor) => {
+        replaceAcross(editor, "Hello world", "Hi WORLD");
+      }),
+    ).toBe("Hi WORLD extra\n");
+    expect(
+      editMarkdown('Hello <a href="https://x.test">world</a> extra\n', (editor) => {
+        replaceAcross(editor, "Hello world", "Hi WORLD");
+      }),
+    ).toBe("Hi WORLD extra\n");
+    expect(
+      editMarkdown('Hello <span class="x">world</span> extra\n', (editor) => {
+        replaceAcross(editor, "Hello world extra", "Hi WORLD more");
+      }),
+    ).toBe("Hi WORLD more\n");
+
+    expect(
+      editMarkdown("Hello a&nbsp;b\n", (editor) => {
+        replaceText(editor, "Hello", "Hi");
+      }),
+    ).toBe("Hi a&nbsp;b\n");
+    expect(
+      editMarkdown("Hello a&copy;b\n", (editor) => {
+        replaceText(editor, "Hello", "Hi");
+      }),
+    ).toBe("Hi a&copy;b\n");
+    expect(
+      editMarkdown("Hello a&#160;b\n", (editor) => {
+        replaceText(editor, "Hello", "Hi");
+      }),
+    ).toBe("Hi a&#160;b\n");
+
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const nested = createMarkdownEditor(host, 'Hello <span class="x"><b>world</b></span> extra\n', () => {});
+    expect(nested.getHTML()).toBe(
+      '<p>Hello <span class="x" data-inline-html="true"><b data-inline-html="true">world</b></span> extra</p>',
+    );
+    nested.destroy();
+    host.remove();
+
+    expect(editRendered("<div>hello<?pi x > y?>world</div>\n", "world", "WORLD")).toBe(
+      "<div>hello<?pi x > y?>WORLD</div>\n",
+    );
+    expect(editRenderedCleared("<div><br>\n")).toBe("<div><br>\n");
   });
 
   it("keeps HTML block comments, emptied blocks, entities, and mixed tag nesting", () => {
@@ -599,7 +727,7 @@ Hello <span class="x">world</span>
       editMarkdown("<div>\nhello\n\nworld\n</div>\n\n后一段\n", (editor) => replaceText(editor, "后一段", "后一段改")),
     ];
     expect(cases[0]).toBe("# 标题\n\nHelloX world\n");
-    expect(cases[1]).toBe('Hello <span class="x">WORLD</span> EXTRA\n');
+    expect(cases[1]).toBe("Hello WORLD EXTRA\n");
     expect(cases[2]).toBe("<div>\nhello\n\nworld\n</div>\n\n后一段改\n");
   });
 
