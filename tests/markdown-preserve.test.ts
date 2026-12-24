@@ -30,42 +30,42 @@ Hello world
 
 Hello world
 `;
-    const preserved = preserveMarkdown(original, edited, loaded);
-    expect(preserved).toContain("# 往返改");
-    expect(preserved).toContain("| a | b |");
-    expect(preserved).toContain('Hello <span class="x">world</span>');
-    expect(preserved).not.toContain("| a   | b   |");
+    expect(preserveMarkdown(original, edited, loaded)).toBe(
+      '# 往返改\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\nHello <span class="x">world</span>\n',
+    );
   });
 
   it("keeps format-only edits instead of restoring the original markup", () => {
-    expect(preserveMarkdown("# 往返改\n\n一段 **粗体** 文字\n", "# 往返改\n\n一段 粗体 文字\n", "# 往返改\n\n一段 **粗体** 文字\n")).toContain(
-      "一段 粗体 文字",
+    expect(preserveMarkdown("# 往返改\n\n一段 **粗体** 文字\n", "# 往返改\n\n一段 粗体 文字\n", "# 往返改\n\n一段 **粗体** 文字\n")).toBe(
+      "# 往返改\n\n一段 粗体 文字\n",
     );
-    expect(preserveMarkdown("# 往返改\n\n一段 **粗体** 文字\n", "## 往返改\n\n一段 **粗体** 文字\n", "# 往返改\n\n一段 **粗体** 文字\n")).toContain(
-      "## 往返改",
+    expect(preserveMarkdown("# 往返改\n\n一段 **粗体** 文字\n", "## 往返改\n\n一段 **粗体** 文字\n", "# 往返改\n\n一段 **粗体** 文字\n")).toBe(
+      "## 往返改\n\n一段 **粗体** 文字\n",
     );
-    expect(preserveMarkdown("一段 *斜体* 文字\n", "一段 斜体 文字\n", "一段 *斜体* 文字\n")).toContain("一段 斜体 文字");
-    expect(preserveMarkdown("一段 `代码` 文字\n", "一段 代码 文字\n", "一段 `代码` 文字\n")).toContain("一段 代码 文字");
+    expect(preserveMarkdown("一段 *斜体* 文字\n", "一段 斜体 文字\n", "一段 *斜体* 文字\n")).toBe("一段 斜体 文字\n");
+    expect(preserveMarkdown("一段 `代码` 文字\n", "一段 代码 文字\n", "一段 `代码` 文字\n")).toBe("一段 代码 文字\n");
   });
 
   it("keeps source edits to inline HTML and list markers", () => {
     expect(preserveMarkdown("Hello world\n", "Hello world\n", "Hello world\n")).toBe("Hello world\n");
-    expect(preserveMarkdown('Hello <span class="y">world</span>\n', "Hello world\n", "Hello world\n")).toContain('class="y"');
-    expect(preserveMarkdown("* 一项\n", "- 一项\n", "- 一项\n")).toContain("* 一项");
+    expect(preserveMarkdown('Hello <span class="y">world</span>\n', "Hello world\n", "Hello world\n")).toBe(
+      'Hello <span class="y">world</span>\n',
+    );
+    expect(preserveMarkdown("* 一项\n", "- 一项\n", "- 一项\n")).toBe("* 一项\n");
   });
 
   it("keeps inline HTML when surrounding or inner text changes", () => {
-    expect(preserveMarkdown('Hello <span class="x">world</span>\n', "Hello WORLD\n", "Hello world\n")).toContain(
-      'Hello <span class="x">WORLD</span>',
+    expect(preserveMarkdown('Hello <span class="x">world</span>\n', "Hello WORLD\n", "Hello world\n")).toBe(
+      'Hello <span class="x">WORLD</span>\n',
     );
-    expect(
-      preserveMarkdown('Hello <span class="x">world</span> extra\n', "Hello world EXTRA\n", "Hello world extra\n"),
-    ).toContain('Hello <span class="x">world</span> EXTRA');
-    expect(preserveMarkdown('Hello <span class="x">world</span>\n', "Hi world\n", "Hello world\n")).toContain(
-      'Hi <span class="x">world</span>',
+    expect(preserveMarkdown('Hello <span class="x">world</span> extra\n', "Hello world EXTRA\n", "Hello world extra\n")).toBe(
+      'Hello <span class="x">world</span> EXTRA\n',
     );
-    expect(preserveMarkdown('foo <span class="x">foo</span> foo\n', "FOO foo foo\n", "foo foo foo\n")).toContain(
-      'FOO <span class="x">foo</span> foo',
+    expect(preserveMarkdown('Hello <span class="x">world</span>\n', "Hi world\n", "Hello world\n")).toBe(
+      'Hi <span class="x">world</span>\n',
+    );
+    expect(preserveMarkdown('foo <span class="x">foo</span> foo\n', "FOO foo foo\n", "foo foo foo\n")).toBe(
+      'FOO <span class="x">foo</span> foo\n',
     );
   });
 
@@ -75,22 +75,20 @@ Hello world
       "# 标题改\n\nHello *world*\n",
       "# 标题\n\nHello *world*\n",
     );
-    expect(nested).toContain("# 标题改");
-    expect(nested).toContain('Hello <span class="x"><em>world</em></span>');
+    expect(nested).toBe('# 标题改\n\nHello <span class="x"><em>world</em></span>\n');
 
     const comment = preserveMarkdown(
       "# 标题\n\nHello <!-- keep --> world\n",
       "# 标题改\n\nHello &lt;!-- keep --&gt; world\n",
       "# 标题\n\nHello &lt;!-- keep --&gt; world\n",
     );
-    expect(comment).toContain("Hello <!-- keep --> world");
+    expect(comment).toBe("# 标题改\n\nHello <!-- keep --> world\n");
 
     const breaks = preserveMarkdown("# 标题\n\nHello<br>world\n", "# 标题改\n\nHello  \nworld\n", "# 标题\n\nHello  \nworld\n");
-    expect(breaks).toContain("Hello<br>world");
+    expect(breaks).toBe("# 标题改\n\nHello<br>world\n");
 
     const list = preserveMarkdown("* 一项\n* 二项\n", "- 一项改\n- 二项\n", "- 一项\n- 二项\n");
-    expect(list).toContain("* 一项改");
-    expect(list).toContain("* 二项");
+    expect(list).toBe("* 一项改\n* 二项\n");
   });
 
   it("keeps block comments and nearby paragraphs", () => {
@@ -98,13 +96,10 @@ Hello world
     const loaded = "# 标题\n\n&lt;!-- keep --&gt;\n\nHello world\n";
     const edited = "# 标题改\n\n&lt;!-- keep --&gt;\n\nHello world\n";
     const preserved = preserveMarkdown(original, edited, loaded);
-    expect(preserved).toContain("# 标题改");
-    expect(preserved).toContain("<!-- keep -->");
-    expect(preserved).toContain("Hello world");
+    expect(preserved).toBe("# 标题改\n\n<!-- keep -->\n\nHello world\n");
 
     const editedWorld = preserveMarkdown("Hello world\n\n<!-- keep -->\n", "Hello WORLD\n\n&lt;!-- keep --&gt;\n", "Hello world\n\n&lt;!-- keep --&gt;\n");
-    expect(editedWorld).toContain("Hello WORLD");
-    expect(editedWorld).toContain("<!-- keep -->");
+    expect(editedWorld).toBe("Hello WORLD\n\n<!-- keep -->\n");
   });
 
   it("edits text beside inline comments without corrupting the comment", () => {
@@ -113,24 +108,19 @@ Hello world
       "Hello &lt;!-- keep --&gt; WORLD\n",
       "Hello &lt;!-- keep --&gt; world\n",
     );
-    expect(preserved).toContain("Hello <!-- keep --> WORLD");
-    expect(preserved).not.toContain("WORLDd");
+    expect(preserved).toBe("Hello <!-- keep --> WORLD\n");
   });
 
   it("does not leave broken tags after deleting or rewriting across a tag", () => {
     const deleted = preserveMarkdown('Hello <span class="x">world</span>\n', "Hello\n", "Hello world\n");
-    expect(deleted).not.toContain("</span>");
-    expect(deleted).toContain("Hello");
+    expect(deleted).toBe("Hello\n");
 
     const crossed = preserveMarkdown(
       'Hello <span class="x">world</span> extra\n',
       "Hello WORLD EXTRA\n",
       "Hello world extra\n",
     );
-    expect(crossed).toContain("WORLD");
-    expect(crossed).toContain("EXTRA");
-    expect(crossed).not.toContain("WORLD EXTRA</span>");
-    expect(isBalanced(crossed)).toBe(true);
+    expect(crossed).toBe('Hello <span class="x">WORLD</span> EXTRA\n');
   });
 
   it("does not restore Markdown formatting the user removed beside inline HTML", () => {
@@ -139,14 +129,12 @@ Hello world
       "Hello bold and world\n",
       "Hello **bold** and world\n",
     );
-    expect(preserved).toContain("Hello bold and");
-    expect(preserved).not.toContain("**bold**");
-    expect(preserved).toContain('<span class="x">world</span>');
+    expect(preserved).toBe('Hello bold and <span class="x">world</span>\n');
   });
 
   it("keeps list type changes", () => {
-    expect(preserveMarkdown("1. 一项\n2. 二项\n", "- 一项\n- 二项\n", "1. 一项\n2. 二项\n")).toContain("- 一项");
-    expect(preserveMarkdown("* 一项\n* 二项\n", "1. 一项\n2. 二项\n", "- 一项\n- 二项\n")).toContain("1. 一项");
+    expect(preserveMarkdown("1. 一项\n2. 二项\n", "- 一项\n- 二项\n", "1. 一项\n2. 二项\n")).toBe("- 一项\n- 二项\n");
+    expect(preserveMarkdown("* 一项\n* 二项\n", "1. 一项\n2. 二项\n", "- 一项\n- 二项\n")).toBe("1. 一项\n2. 二项\n");
   });
 
   it("keeps comments inside edited code fences", () => {
@@ -155,17 +143,14 @@ Hello world
       "```\nkept\n<!-- in code -->\n```\n",
       "```\nkeep\n<!-- in code -->\n```\n",
     );
-    expect(preserved).toContain("kept");
-    expect(preserved).toContain("<!-- in code -->");
-    expect(preserved).toContain("```");
+    expect(preserved).toBe("```\nkept\n<!-- in code -->\n```\n");
   });
 
   it("uses the latest saved baseline when the user reverts an edit", () => {
     const first = preserveMarkdown('Hello <span class="x">world</span>\n', "Hello WORLD\n", "Hello world\n");
-    expect(first).toContain("WORLD");
+    expect(first).toBe('Hello <span class="x">WORLD</span>\n');
     const second = preserveMarkdown(first, "Hello world\n", "Hello WORLD\n");
-    expect(second).toContain("Hello <span class=\"x\">world</span>");
-    expect(second).not.toContain("WORLD");
+    expect(second).toBe('Hello <span class="x">world</span>\n');
   });
 });
 
@@ -215,6 +200,19 @@ function replaceText(editor: ReturnType<typeof createMarkdownEditor>, search: st
   editor.view.dispatch(editor.state.tr.insertText(replacement, startPos, endPos));
 }
 
+function editRenderedCleared(source: string): string {
+  return editMarkdown(source, (editor) => {
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name !== "rawHtmlBlock") return;
+      const host = document.createElement("div");
+      host.innerHTML = sanitizeHtml(String(node.attrs.raw ?? ""));
+      host.querySelector("div")?.replaceChildren();
+      const next = applyRenderedHtml(String(node.attrs.raw ?? ""), host);
+      if (next !== null) editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, raw: next }));
+    });
+  });
+}
+
 function editRendered(source: string, search: string, replacement: string): string {
   return editMarkdown(source, (editor) => {
     editor.state.doc.descendants((node, pos) => {
@@ -251,10 +249,8 @@ describe("markdown block preservation", () => {
   const doc = "# 标题\n\n<!-- keep -->\n\nHello world\n";
 
   it("keeps an untouched document byte-equivalent in content", () => {
-    expect(editMarkdown(doc, () => {})).toContain("# 标题");
-    expect(editMarkdown(doc, () => {})).toContain("<!-- keep -->");
-    expect(editMarkdown(doc, () => {})).toContain("Hello world");
-    expect(editMarkdown('Hello <span class="x">world</span>\n', () => {})).toContain('<span class="x">world</span>');
+    expect(editMarkdown(doc, () => {})).toBe("# 标题\n\n<!-- keep -->\n\nHello world\n");
+    expect(editMarkdown('Hello <span class="x">world</span>\n', () => {})).toBe('Hello <span class="x">world</span>\n');
   });
 
   it("deletes paragraphs and block comments instead of restoring them", () => {
@@ -264,8 +260,7 @@ describe("markdown block preservation", () => {
       const pos = editor.state.doc.content.size - last.nodeSize;
       editor.view.dispatch(editor.state.tr.delete(pos, pos + last.nodeSize));
     });
-    expect(withoutParagraph).toContain("<!-- keep -->");
-    expect(withoutParagraph).not.toContain("Hello world");
+    expect(withoutParagraph).toBe("# 标题\n\n<!-- keep -->\n");
 
     const withoutComment = editMarkdown(doc, (editor) => {
       const comment = editor.state.doc.child(1);
@@ -276,9 +271,7 @@ describe("markdown block preservation", () => {
       });
       editor.view.dispatch(editor.state.tr.delete(pos, pos + comment.nodeSize));
     });
-    expect(withoutComment).toContain("# 标题");
-    expect(withoutComment).toContain("Hello world");
-    expect(withoutComment).not.toContain("<!-- keep -->");
+    expect(withoutComment).toBe("# 标题\n\nHello world\n");
   });
 
   it("adds a paragraph without duplicating the previous block", () => {
@@ -288,24 +281,19 @@ describe("markdown block preservation", () => {
         content: [{ type: "text", text: "新增" }],
       });
     });
-    expect(saved.match(/Hello world/g)?.length).toBe(1);
-    expect(saved).toContain("新增");
-    expect(saved).toContain("<!-- keep -->");
+    expect(saved).toBe("# 标题\n\n<!-- keep -->\n\nHello world\n\n新增\n");
   });
 
   it("keeps edits and deletions of inline comments", () => {
     const edited = editMarkdown("Hello <!-- keep --> world\n", (editor) => {
       replaceText(editor, "keep", "kept");
     });
-    expect(edited).toContain("kept");
-    expect(edited).not.toContain("<!-- keep -->");
+    expect(edited).toBe("Hello <!-- kept --> world\n");
 
     const removed = editMarkdown("Hello <!-- keep --> world\n", (editor) => {
       replaceText(editor, "<!-- keep -->", "");
     });
-    expect(removed).not.toContain("<!-- keep -->");
-    expect(removed).toContain("Hello");
-    expect(removed).toContain("world");
+    expect(removed).toBe("Hello  world\n");
   });
 
   it("keeps loose lists, spans, and emphasis when only the title changes", () => {
@@ -322,49 +310,36 @@ Hello <span class="x">world</span>
     const saved = editMarkdown(source, (editor) => {
       replaceText(editor, "标题", "标题改");
     });
-    expect(saved).toContain("# 标题改");
-    expect(saved).toContain("* 一项");
-    expect(saved).toContain("* 二项");
-    expect(saved).toContain('Hello <span class="x">world</span>');
-    expect(saved).toContain("一段 _斜体_ 文字");
-    expect(saved).not.toContain("- 一项");
+    expect(saved).toBe('# 标题改\n\n* 一项\n\n* 二项\n\nHello <span class="x">world</span>\n\n一段 _斜体_ 文字\n');
   });
 
   it("keeps quotes, fenced blanks, indented code, and HTML blocks as whole units", () => {
     const quote = editMarkdown("> 引用一\n>\n> 引用二\n\n后一段\n", (editor) => {
       replaceText(editor, "后一段", "后一段改");
     });
-    expect(quote).toContain("> 引用一");
-    expect(quote).toContain("> 引用二");
-    expect(quote).toContain("后一段改");
+    expect(quote).toBe("> 引用一\n>\n> 引用二\n\n后一段改\n");
 
     const fence = editMarkdown("```\nkeep\n\n<!-- in code -->\n```\n\n后一段\n", (editor) => {
       replaceText(editor, "后一段", "后一段改");
     });
-    expect(fence).toContain("```\nkeep\n\n<!-- in code -->\n```");
-    expect(fence).toContain("后一段改");
+    expect(fence).toBe("```\nkeep\n\n<!-- in code -->\n```\n\n后一段改\n");
 
     const indent = editMarkdown("    code\n\n    more\n\npara\n", (editor) => {
       replaceText(editor, "para", "para改");
     });
-    expect(indent).toContain("    code");
-    expect(indent).toContain("    more");
-    expect(indent).toContain("para改");
+    expect(indent).toBe("    code\n\n    more\n\npara改\n");
 
     const html = editMarkdown("<div>hello</div>\n\n后一段\n", (editor) => {
       replaceText(editor, "后一段", "后一段改");
     });
-    expect(html).toContain("<div>hello</div>");
-    expect(html).toContain("后一段改");
+    expect(html).toBe("<div>hello</div>\n\n后一段改\n");
   });
 
   it("keeps a span when a rewrite crosses the tag boundary", () => {
     const saved = editMarkdown('Hello <span class="x">world</span> extra\n', (editor) => {
       replaceText(editor, "world extra", "WORLD EXTRA");
     });
-    expect(saved).toContain('Hello <span class="x">WORLD</span> EXTRA');
-    expect(saved).not.toContain("WORLD EXTRA</span>");
-    expect(visibleOf(saved)).toContain("Hello WORLD EXTRA");
+    expect(saved).toBe('Hello <span class="x">WORLD</span> EXTRA\n');
   });
 
   it("does not split a single-character paragraph that contains inline HTML", () => {
@@ -372,8 +347,7 @@ Hello <span class="x">world</span>
       const saved = editMarkdown(`${lead} <span class="x">world</span>\n`, (editor) => {
         replaceText(editor, lead, "B");
       });
-      expect(saved).toContain(`B <span class="x">world</span>`);
-      expect(saved).not.toMatch(/B\n+\s*<span/);
+      expect(saved).toBe(`B <span class="x">world</span>\n`);
     }
   });
 
@@ -388,9 +362,7 @@ Hello <span class="x">world</span>
     expect(types.some((item) => item.includes("后一段") && item.startsWith("rawHtmlBlock"))).toBe(false);
     replaceText(editor, "后一段", "后一段改");
     const saved = serializePreservedMarkdown(editor);
-    expect(saved).toContain("<div>");
-    expect(saved).toContain("hello");
-    expect(saved).toContain("后一段改");
+    expect(saved).toBe("<div>\nhello\n\n后一段改\n");
     editor.destroy();
     host.remove();
   });
@@ -399,57 +371,41 @@ Hello <span class="x">world</span>
     const saved = editMarkdown("<div>\nhello\n\nworld\n</div>\n\n后一段\n", (editor) => {
       replaceText(editor, "hello", "hallo");
     });
-    expect(saved).toContain("hallo");
-    expect(saved).toContain("<div>");
-    expect(saved).toContain("</div>");
-    expect(saved).toContain("后一段");
-    expect(saved).not.toContain("hello");
+    expect(saved).toBe("<div>\nhallo\n\nworld\n</div>\n\n后一段\n");
   });
 
   it("keeps HTML blocks, references, footnotes, and front matter on dirty save", () => {
     const html = editMarkdown("<div>\nhello\n\nworld\n</div>\n\n后一段\n", (editor) => {
       replaceText(editor, "后一段", "后一段改");
     });
-    expect(html).toContain("<div>");
-    expect(html).toContain("</div>");
-    expect(html).toContain("hello");
-    expect(html).toContain("world");
-    expect(html).toContain("后一段改");
+    expect(html).toBe("<div>\nhello\n\nworld\n</div>\n\n后一段改\n");
 
     const link = editMarkdown("See [docs]\n\n[docs]: https://example.com\n", (editor) => {
       replaceText(editor, "See", "SeeX");
     });
-    expect(link).toContain("SeeX [docs]");
-    expect(link).toContain("[docs]: https://example.com");
-    expect(link).not.toContain("[docs](https://example.com)");
+    expect(link).toBe("SeeX [docs]\n\n[docs]: https://example.com\n");
 
     const footnote = editMarkdown("Hello[^1]\n\n[^1]: note\n", (editor) => {
       replaceText(editor, "Hello", "HelloX");
     });
-    expect(footnote).toContain("HelloX[^1]");
-    expect(footnote).toContain("[^1]: note");
-    expect(footnote).not.toContain("[^1](note)");
+    expect(footnote).toBe("HelloX[^1]\n\n[^1]: note\n");
 
     const front = editMarkdown("---\ntitle: x\n---\n\nHello\n", (editor) => {
       replaceText(editor, "Hello", "HelloX");
     });
-    expect(front.startsWith("---\ntitle: x\n---")).toBe(true);
-    expect(front).toContain("HelloX");
-    expect(front).not.toContain("# title: x");
+    expect(front).toBe("---\ntitle: x\n---\n\nHelloX\n");
   });
 
   it("does not move a span onto the wrong text or drop an insertion", () => {
     const remapped = editMarkdown('Hello <span class="x">world</span> extra\n', (editor) => {
       replaceText(editor, "Hello world", "Hi WORLD");
     });
-    expect(visibleOf(remapped)).toContain("Hi WORLD extra");
-    expect(remapped).not.toContain("H<span");
+    expect(remapped).toBe('Hi WOR<span class="x">LD</span> extra\n');
 
     const inserted = editMarkdown('Hello <span class="x">world</span> extra\n', (editor) => {
       replaceText(editor, "world", "world!");
     });
-    expect(inserted).toContain("world!");
-    expect(visibleOf(inserted)).toContain("Hello world! extra");
+    expect(inserted).toBe('Hello <span class="x">world!</span> extra\n');
   });
 
   it("keeps sidecar metadata when the editor stamps itself on create", () => {
@@ -458,42 +414,35 @@ Hello <span class="x">world</span>
     const editor = createMarkdownEditor(host, "See [docs]\n\n[docs]: https://example.com\n", () => {});
     replaceText(editor, "See", "SeeX");
     const saved = serializePreservedMarkdown(editor);
-    expect(saved).toContain("SeeX [docs]");
-    expect(saved).toContain("[docs]: https://example.com");
+    expect(saved).toBe("SeeX [docs]\n\n[docs]: https://example.com\n");
     editor.destroy();
     host.remove();
   });
 
   it("preserves unclosed comments, directives, and CommonMark HTML blocks", () => {
     const comment = editMarkdown("<!-- keep\n\n后一段\n", () => {});
-    expect(comment).toContain("<!-- keep");
-    expect(comment).toContain("后一段");
+    expect(comment).toBe("<!-- keep\n\n后一段\n");
 
     const pi = editMarkdown("<?php echo 1; ?>\n\n后一段\n", (editor) => {
       replaceText(editor, "后一段", "后一段改");
     });
-    expect(pi).toContain("<?php echo 1; ?>");
-    expect(pi).toContain("后一段改");
+    expect(pi).toBe("<?php echo 1; ?>\n\n后一段改\n");
 
     const auto = editMarkdown("<https://example.com>\n", () => {});
-    expect(auto).toContain("<https://example.com>");
+    expect(auto).toBe("<https://example.com>\n");
 
     const body = editMarkdown('<div class="note">\n\n这是正文段落。\n\n</div>\n', (editor) => {
       replaceText(editor, "这是正文段落。", "正文已改");
     });
-    expect(body).toContain('<div class="note">');
-    expect(body).toContain("正文已改");
-    expect(body).toContain("</div>");
+    expect(body).toBe('<div class="note">\n\n正文已改\n\n</div>\n');
 
     const custom = editMarkdown("Hello\n<custom-tag>\n后一段\n", () => {});
-    expect(custom).toContain("<custom-tag>");
-    expect(custom).toContain("Hello");
-    expect(custom).toContain("后一段");
+    expect(custom).toBe("Hello\n<custom-tag>\n后一段\n");
 
     const front = editMarkdown("---\ntitle: x\n---\n\nHello\n", (editor) => {
       replaceText(editor, "Hello", "HelloX");
     });
-    expect(front).toContain("---\ntitle: x\n---\n\nHelloX");
+    expect(front).toBe("---\ntitle: x\n---\n\nHelloX\n");
   });
 
   it("does not restore a cleared raw HTML block or corrupt HTML emphasis and links", () => {
@@ -503,22 +452,17 @@ Hello <span class="x">world</span>
         editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, raw: "" }));
       });
     });
-    expect(cleared).not.toContain("<div>");
-    expect(cleared).toContain("后一段");
+    expect(cleared).toBe("后一段\n");
 
     const bold = editMarkdown("Hello <b>world</b> extra\n", (editor) => {
       replaceText(editor, "world", "WORLD");
     });
-    expect(bold).toContain("<b>WORLD</b>");
-    expect(bold).not.toContain("**WORLD**");
+    expect(bold).toBe("Hello <b>WORLD</b> extra\n");
 
     const link = editMarkdown('Hello <a href="https://x.test">world</a> extra\n', (editor) => {
       replaceText(editor, "world extra", "WORLD EXTRA");
     });
-    expect(link).toContain("WORLD");
-    expect(link).toContain("EXTRA");
-    expect(link).not.toContain("[WORLD");
-    expect(visibleOf(link)).toContain("Hello WORLD EXTRA");
+    expect(link).toBe('Hello <a href="https://x.test">WORLD</a> EXTRA\n');
   });
 
   it("keeps attributed links, nested HTML, SVG, and blank-line HTML blocks intact", () => {
@@ -581,13 +525,14 @@ Hello <span class="x">world</span>
     const host = document.createElement("div");
     document.body.appendChild(host);
     const auto = createMarkdownEditor(host, "See <https://example.com> now\n", () => {});
-    expect(auto.getHTML()).toContain('href="https://example.com"');
+    expect(auto.getHTML()).toBe(
+      '<p>See <a target="_blank" rel="noopener noreferrer nofollow" href="https://example.com">https://example.com</a> now</p>',
+    );
     expect(serializePreservedMarkdown(auto)).toBe("See <https://example.com> now\n");
     auto.destroy();
 
     const danger = createMarkdownEditor(host, 'Hello <a href="javascript:alert(1)" onclick="alert(1)">world</a>\n', () => {});
-    expect(danger.getHTML()).not.toContain("onclick");
-    expect(danger.getHTML()).not.toContain("javascript:");
+    expect(danger.getHTML()).toBe('<p>Hello <a href="#" data-inline-html="true">world</a></p>');
     expect(serializePreservedMarkdown(danger)).toBe(
       'Hello <a href="javascript:alert(1)" onclick="alert(1)">world</a>\n',
     );
@@ -613,15 +558,49 @@ Hello <span class="x">world</span>
     expect(split).toBe("<div>\nhello\n\n后一段改\n\n</div>\n");
   });
 
+  it("keeps HTML block comments, emptied blocks, entities, and mixed tag nesting", () => {
+    expect(editRendered("<div>hello<!-- a > b -->world</div>\n", "world", "WORLD")).toBe(
+      "<div>hello<!-- a > b -->WORLD</div>\n",
+    );
+    expect(
+      editMarkdown("<div>hello<!-- a > b -->world</div>\n\n<div>hello</div>\n", (editor) => {
+        const raws: string[] = [];
+        editor.state.doc.descendants((node) => {
+          if (node.type.name === "rawHtmlBlock") raws.push(String(node.attrs.raw ?? ""));
+        });
+        expect(raws).toEqual(["<div>hello<!-- a > b -->world</div>", "<div>hello</div>"]);
+      }),
+    ).toBe("<div>hello<!-- a > b -->world</div>\n\n<div>hello</div>\n");
+    expect(editRendered("<div>hello<!-- ab -->world</div>\n", "world", "WORLD")).toBe("<div>hello<!-- ab -->WORLD</div>\n");
+
+    const emptied = document.createElement("div");
+    emptied.innerHTML = sanitizeHtml("<div>hello</div>");
+    emptied.querySelector("div")?.replaceChildren();
+    expect(applyRenderedHtml("<div>hello</div>", emptied)).toBe("<div></div>");
+    expect(editRenderedCleared("<div>hello</div>\n\n后一段\n")).toBe("<div></div>\n\n后一段\n");
+
+    expect(editRendered("<div>a&nbsp;b</div>\n", "a", "A")).toBe("<div>A&nbsp;b</div>\n");
+    expect(editRendered("<div>a&amp;b</div>\n", "a", "A")).toBe("<div>A&amp;b</div>\n");
+
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const mixed = createMarkdownEditor(host, 'Hello <span class="x">hello <b>world</b></span>\n', () => {});
+    expect(mixed.getHTML()).toBe(
+      '<p>Hello <span class="x" data-inline-html="true">hello <b data-inline-html="true">world</b></span></p>',
+    );
+    mixed.destroy();
+    host.remove();
+  });
+
   it("never drops the visible text the user typed", () => {
     const cases = [
       editMarkdown("# 标题\n\nHello world\n", (editor) => replaceText(editor, "Hello", "HelloX")),
       editMarkdown('Hello <span class="x">world</span> extra\n', (editor) => replaceText(editor, "world extra", "WORLD EXTRA")),
       editMarkdown("<div>\nhello\n\nworld\n</div>\n\n后一段\n", (editor) => replaceText(editor, "后一段", "后一段改")),
     ];
-    expect(visibleOf(cases[0] ?? "")).toContain("HelloX");
-    expect(visibleOf(cases[1] ?? "")).toContain("WORLD EXTRA");
-    expect(visibleOf(cases[2] ?? "")).toContain("后一段改");
+    expect(cases[0]).toBe("# 标题\n\nHelloX world\n");
+    expect(cases[1]).toBe('Hello <span class="x">WORLD</span> EXTRA\n');
+    expect(cases[2]).toBe("<div>\nhello\n\nworld\n</div>\n\n后一段改\n");
   });
 
   it("keeps compact table spacing after a cell edit", () => {
@@ -629,9 +608,7 @@ Hello <span class="x">world</span>
     const saved = editMarkdown(source, (editor) => {
       replaceText(editor, "1", "9");
     });
-    expect(saved).toContain("| a | b |");
-    expect(saved).toContain("| 9 | 2 |");
-    expect(saved).not.toContain("| a   | b   |");
+    expect(saved).toBe("| a | b |\n| --- | --- |\n| 9 | 2 |\n");
   });
 
   it("uses the saved node snapshot after a later revert", () => {
@@ -641,31 +618,13 @@ Hello <span class="x">world</span>
     stampMarkdownBlocks(editor, 'Hello <span class="x">world</span>\n');
     replaceText(editor, "world", "WORLD");
     const first = serializePreservedMarkdown(editor);
-    expect(first).toContain("WORLD");
+    expect(first).toBe('Hello <span class="x">WORLD</span>\n');
     stampMarkdownBlocks(editor, first);
-    expect(editor.state.doc.firstChild?.attrs.teOriginal).toContain("WORLD");
+    expect(editor.state.doc.firstChild?.attrs.teOriginal).toBe('Hello <span class="x">WORLD</span>');
     replaceText(editor, "WORLD", "world");
     const second = serializePreservedMarkdown(editor);
-    expect(second).toContain('Hello <span class="x">world</span>');
+    expect(second).toBe('Hello <span class="x">world</span>\n');
     editor.destroy();
     host.remove();
   });
 });
-
-function visibleOf(markdown: string): string {
-  return markdown
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<[^>]+>/g, "")
-    .replace(/[#>*_`~\-]/g, "");
-}
-
-function isBalanced(block: string): boolean {
-  const stack: string[] = [];
-  for (const match of block.matchAll(/<\/?([a-zA-Z][\w:-]*)\b[^>]*>/g)) {
-    const name = match[1]?.toLowerCase() ?? "";
-    if (match[0].startsWith("</")) {
-      if (stack.pop() !== name) return false;
-    } else if (name !== "br") stack.push(name);
-  }
-  return stack.length === 0;
-}

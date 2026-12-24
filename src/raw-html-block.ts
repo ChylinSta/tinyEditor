@@ -27,6 +27,12 @@ export const RawHtmlBlock = Node.create({
       const paint = (raw: string, source: boolean) => {
         dom.replaceChildren();
         if (source || !canRenderHtml(raw) || !sanitizeHtml(raw).replace(/<[^>]+>/g, "").trim()) {
+          if (/^<!--/.test(raw.trim()) && !raw.includes("-->")) {
+            const label = document.createElement("div");
+            label.className = "te-html-source-label";
+            label.textContent = "注释源码";
+            dom.appendChild(label);
+          }
           const pre = document.createElement("pre");
           pre.className = "te-raw-html";
           pre.contentEditable = "true";
@@ -150,9 +156,11 @@ export function canMapRenderedHtml(raw: string, rendered: ParentNode): boolean {
 }
 
 export function applyRenderedHtml(raw: string, rendered: ParentNode): string | null {
-  const expected = htmlTextNodes(parseHtml(sanitizeHtml(raw)));
-  const actual = htmlTextNodes(rendered);
-  if (!expected.length || expected.length !== actual.length) return null;
+  const expectedRoot = parseHtml(sanitizeHtml(raw));
+  const expected = htmlTextNodes(expectedRoot);
+  const actual = alignRenderedTexts(expectedRoot.content, rendered);
+  if (!actual || expected.length !== actual.length) return null;
+  if (!expected.length) return actual.length ? null : raw;
   if (expected.every((text, index) => text === actual[index])) return raw;
   return replaceRawTextNodes(raw, expected, actual);
 }
@@ -197,9 +205,9 @@ function continueClosedHtml(lines: string[], blankIndex: number): string | null 
   const tag = first.trim().match(/^<([A-Za-z][\w:-]*)\b/)?.[1];
   if (!tag || !TYPE6.test(tag)) return null;
   const before = lines.slice(0, blankIndex + 1).join("\n");
-  if (!before.replace(/<[^>]+>/g, "").trim()) return null;
-  const rest = lines.slice(blankIndex + 1);
   const close = new RegExp(`</${tag}\\s*>`, "i");
+  if (close.test(before) || !before.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, "").trim()) return null;
+  const rest = lines.slice(blankIndex + 1);
   if (!close.test(rest.join("\n"))) return null;
   let raw = before;
   let seenContent = false;
@@ -268,7 +276,7 @@ function replaceRawTextNodes(raw: string, expected: string[], actual: string[]):
     const chunk = raw.slice(cursor, end);
     const decoded = decodeHtml(chunk);
     if (textIndex < expected.length && decoded === expected[textIndex]) {
-      next += actual[textIndex] === expected[textIndex] ? chunk : escapeHtml(actual[textIndex] ?? "");
+      next += rewriteTextChunk(chunk, expected[textIndex] ?? "", actual[textIndex] ?? "");
       textIndex += 1;
     } else if (!decoded) {
       next += chunk;
@@ -281,6 +289,18 @@ function replaceRawTextNodes(raw: string, expected: string[], actual: string[]):
 }
 
 function skipRawTag(raw: string, index: number): number {
+  if (raw.startsWith("<!--", index)) {
+    const close = raw.indexOf("-->", index + 4);
+    return close === -1 ? raw.length : close + 3;
+  }
+  if (raw.startsWith("<![CDATA[", index)) {
+    const close = raw.indexOf("]]>", index + 9);
+    return close === -1 ? raw.length : close + 3;
+  }
+  if (raw.startsWith("<?", index)) {
+    const close = raw.indexOf("?>", index + 2);
+    return close === -1 ? raw.length : close + 2;
+  }
   let quote = "";
   let cursor = index + 1;
   while (cursor < raw.length) {
@@ -292,6 +312,79 @@ function skipRawTag(raw: string, index: number): number {
     cursor += 1;
   }
   return raw.length;
+}
+
+function alignRenderedTexts(expected: ParentNode, actual: ParentNode): string[] | null {
+  const expectedKids = significantChildren(expected);
+  const actualKids = significantChildren(actual);
+  const texts: string[] = [];
+  let expectedIndex = 0;
+  let actualIndex = 0;
+  while (expectedIndex < expectedKids.length || actualIndex < actualKids.length) {
+    const left = expectedKids[expectedIndex];
+    const right = actualKids[actualIndex];
+    if (left?.nodeType === 3) {
+      if (right?.nodeType === 3) {
+        texts.push(right.textContent ?? "");
+        expectedIndex += 1;
+        actualIndex += 1;
+        continue;
+      }
+      texts.push("");
+      expectedIndex += 1;
+      continue;
+    }
+    if (!left || !right || left.nodeType !== 1 || right.nodeType !== 1) return null;
+    if ((left as Element).tagName !== (right as Element).tagName) return null;
+    const nested = alignRenderedTexts(left as unknown as ParentNode, right as unknown as ParentNode);
+    if (!nested) return null;
+    texts.push(...nested);
+    expectedIndex += 1;
+    actualIndex += 1;
+  }
+  return texts;
+}
+
+function significantChildren(root: ParentNode): ChildNode[] {
+  return [...root.childNodes].filter((node) => node.nodeType === 1 || node.nodeType === 3);
+}
+
+function rewriteTextChunk(chunk: string, expected: string, actual: string): string {
+  if (actual === expected) return chunk;
+  const map = decodedIndexMap(chunk);
+  let prefix = 0;
+  while (prefix < expected.length && prefix < actual.length && expected[prefix] === actual[prefix]) prefix += 1;
+  let suffix = 0;
+  while (
+    suffix < expected.length - prefix &&
+    suffix < actual.length - prefix &&
+    expected[expected.length - 1 - suffix] === actual[actual.length - 1 - suffix]
+  ) {
+    suffix += 1;
+  }
+  const start = map[prefix] ?? chunk.length;
+  const end = map[expected.length - suffix] ?? chunk.length;
+  return `${chunk.slice(0, start)}${escapeHtml(actual.slice(prefix, actual.length - suffix))}${chunk.slice(end)}`;
+}
+
+function decodedIndexMap(chunk: string): number[] {
+  const map: number[] = [];
+  let index = 0;
+  while (index < chunk.length) {
+    map.push(index);
+    if (chunk[index] === "&") {
+      const end = chunk.indexOf(";", index + 1);
+      if (end !== -1 && /^&(#x?[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]+);$/.test(chunk.slice(index, end + 1))) {
+        const decoded = decodeHtml(chunk.slice(index, end + 1));
+        for (let offset = 1; offset < decoded.length; offset += 1) map.push(index);
+        index = end + 1;
+        continue;
+      }
+    }
+    index += 1;
+  }
+  map.push(chunk.length);
+  return map;
 }
 
 function decodeHtml(value: string): string {

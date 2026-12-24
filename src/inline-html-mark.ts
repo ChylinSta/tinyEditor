@@ -46,6 +46,12 @@ export const InlineHtmlMark = Mark.create({
           return changed ? tr : null;
         },
       }),
+      new Plugin({
+        appendTransaction(transactions, _oldState, newState) {
+          if (!transactions.some((transaction) => transaction.docChanged)) return null;
+          return reorderInlineHtmlMarks(newState);
+        },
+      }),
     ];
   },
   addAttributes() {
@@ -119,6 +125,37 @@ export const InlineHtmlMark = Mark.create({
     return `${open}${inner}${close}`;
   },
 });
+
+function reorderInlineHtmlMarks(state: { doc: import("@tiptap/pm/model").Node; tr: import("@tiptap/pm/state").Transaction; schema: import("@tiptap/pm/model").Schema }) {
+  const markType = state.schema.marks.inlineHtml;
+  if (!markType) return null;
+  let tr = state.tr;
+  let changed = false;
+  state.doc.descendants((node, pos) => {
+    if (!node.isText) return;
+    const html = node.marks.filter((mark) => mark.type === markType);
+    if (html.length < 2) return;
+    const parent = state.doc.resolve(pos).parent;
+    const sorted = [...html].sort((left, right) => markSpan(parent, right) - markSpan(parent, left));
+    if (sorted.every((mark, index) => mark.eq(html[index]))) return;
+    html.forEach((mark) => {
+      tr = tr.removeMark(pos, pos + node.nodeSize, mark);
+    });
+    sorted.forEach((mark) => {
+      tr = tr.addMark(pos, pos + node.nodeSize, mark);
+    });
+    changed = true;
+  });
+  return changed ? tr : null;
+}
+
+function markSpan(parent: import("@tiptap/pm/model").Node, mark: import("@tiptap/pm/model").Mark): number {
+  let span = 0;
+  parent.forEach((child) => {
+    if (child.marks.some((item) => item.eq(mark))) span += child.nodeSize;
+  });
+  return span;
+}
 
 export function readOpenTag(src: string): { raw: string; name: string; closing: boolean; selfClosing: boolean } | null {
   if (!src.startsWith("<") || isAutolinkToken(src)) return null;
