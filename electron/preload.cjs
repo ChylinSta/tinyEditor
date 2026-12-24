@@ -39,8 +39,19 @@ const api = {
 let claimed = false;
 
 function isAppPage() {
-  const href = String(location.href || "");
-  return href.startsWith("tinyeditor://app/") || href.startsWith("http://127.0.0.1:5173/");
+  try {
+    const parsed = new URL(String(location.href || ""));
+    if (parsed.origin === "http://127.0.0.1:5173") {
+      return parsed.pathname === "/" || parsed.pathname === "/index.html";
+    }
+    return (
+      parsed.protocol === "tinyeditor:" &&
+      parsed.host === "app" &&
+      (parsed.pathname === "/index.html" || parsed.pathname === "/" || parsed.pathname === "")
+    );
+  } catch {
+    return false;
+  }
 }
 
 if (isAppPage()) {

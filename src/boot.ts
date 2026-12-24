@@ -4,6 +4,8 @@ import { Context, loadPluginTree, type Plugin, type PluginEntry } from "./kernel
 import { restrictUserPlugin } from "./plugin-access";
 import { builtinPlugins } from "./plugins";
 
+const BUILTIN_IDS = new Set(Object.keys(builtinPlugins));
+
 export async function bootApp(): Promise<Context> {
   const ctx = new Context();
   const host = captureHost();
@@ -14,7 +16,7 @@ export async function bootApp(): Promise<Context> {
   const installed = await host.listInstalledPlugins();
   const userMap = await loadUserPlugins(installed);
   const builtinEntries: PluginEntry[] = installed
-    .filter((plugin) => plugin.builtin)
+    .filter((plugin) => isTrustedBuiltin(plugin))
     .map((plugin) => ({
       id: plugin.id,
       plugin: plugin.builtin || plugin.id,
@@ -29,7 +31,7 @@ export async function bootApp(): Promise<Context> {
   });
 
   for (const info of installed) {
-    if (info.builtin || config.disabledPlugins.includes(info.id)) continue;
+    if (isTrustedBuiltin(info) || info.builtin || config.disabledPlugins.includes(info.id)) continue;
     const plugin = userMap.get(info.id);
     if (!plugin) continue;
     try {
@@ -44,10 +46,14 @@ export async function bootApp(): Promise<Context> {
   return ctx;
 }
 
+function isTrustedBuiltin(plugin: InstalledPlugin): boolean {
+  return Boolean(plugin.builtin && plugin.id === plugin.builtin && BUILTIN_IDS.has(plugin.id));
+}
+
 async function loadUserPlugins(plugins: InstalledPlugin[]): Promise<Map<string, Plugin>> {
   const map = new Map<string, Plugin>();
   for (const info of plugins) {
-    if (info.builtin || !info.source) continue;
+    if (isTrustedBuiltin(info) || info.builtin || !info.source) continue;
     try {
       const url = URL.createObjectURL(new Blob([info.source], { type: "text/javascript" }));
       const mod = (await import(/* @vite-ignore */ url)) as { default?: Plugin; apply?: Plugin["apply"]; name?: string; inject?: string[] };

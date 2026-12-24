@@ -10,6 +10,7 @@ import { createFileAccess } from "../electron/file-access.cjs";
 import {
   assertNoSymlinks,
   assertInstallablePluginId,
+  assertUserPluginManifest,
   assertPluginId,
   assertSafeZipEntry,
   pluginTarget,
@@ -89,6 +90,7 @@ describe("plugin install safety", () => {
     expect(pluginTarget("/tmp/plugins", "hello-tiny")).toBe(path.resolve("/tmp/plugins/hello-tiny"));
     expect(() => assertInstallablePluginId("markdown")).toThrow(/保留名称/);
     expect(() => assertInstallablePluginId("workspace")).toThrow(/保留名称/);
+    expect(() => assertUserPluginManifest({ id: "markdown", builtin: "markdown" })).toThrow(/不能声明 builtin/);
   });
 
   it("rejects zip-slip entries and symlink plugin trees", async () => {

@@ -38,6 +38,13 @@ function assertInstallablePluginId(id) {
   return value;
 }
 
+function assertUserPluginManifest(plugin) {
+  if (plugin && plugin.builtin) {
+    throw new Error("第三方插件不能声明 builtin");
+  }
+  return assertInstallablePluginId(plugin?.id);
+}
+
 function isInside(root, candidate) {
   const resolvedRoot = path.resolve(root);
   const resolvedCandidate = path.resolve(candidate);
@@ -83,6 +90,7 @@ module.exports = {
   PLUGIN_ID,
   assertPluginId,
   assertInstallablePluginId,
+  assertUserPluginManifest,
   isInside,
   assertInside,
   pluginTarget,

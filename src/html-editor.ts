@@ -12,6 +12,8 @@ export class HtmlEditor {
   private original = "";
   private baselineBody = "";
   private pending: string | null = null;
+  private loaded = false;
+  private loadWaiters: Array<() => void> = [];
   private onUpdate: () => void;
 
   constructor(iframe: HTMLIFrameElement, onUpdate: () => void) {
@@ -25,7 +27,15 @@ export class HtmlEditor {
   load(source: string): void {
     this.original = source;
     this.pending = source;
+    this.loaded = false;
     this.iframe.srcdoc = htmlEditingView(source);
+  }
+
+  whenReady(): Promise<void> {
+    if (this.loaded) return Promise.resolve();
+    return new Promise((resolve) => {
+      this.loadWaiters.push(resolve);
+    });
   }
 
   getDocumentHtml(): string {
@@ -112,6 +122,9 @@ export class HtmlEditor {
     });
     this.baselineBody = restoreHtmlAfterEditing(doc.body.innerHTML);
     if (this.pending !== null) this.pending = null;
+    this.loaded = true;
+    const waiters = this.loadWaiters.splice(0);
+    for (const waiter of waiters) waiter();
   }
 
   private doc(): Document | null {

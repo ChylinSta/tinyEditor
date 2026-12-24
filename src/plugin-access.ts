@@ -1,5 +1,6 @@
 import type { DesktopHost } from "./host";
 import type { Context, Plugin } from "./kernel";
+import type { CommandService } from "./services";
 
 const ALLOWED_HOST_METHODS = new Set(["isDesktop", "setTitle"]);
 
@@ -22,6 +23,7 @@ export function restrictUserContext(ctx: Context): Context {
   const wrap = (value: unknown, name?: string) => {
     if (name === "host" && value) return createLimitedHost(value as DesktopHost);
     if (name === "workspace" && value) return limitWorkspace(value as Record<string, unknown>);
+    if (name === "commands" && value) return limitCommands(value as CommandService);
     return value;
   };
 
@@ -51,6 +53,16 @@ export function restrictUserContext(ctx: Context): Context {
 }
 
 const BLOCKED_WORKSPACE_METHODS = new Set(["open", "openPath", "saveAs", "newDocument", "load"]);
+const BLOCKED_COMMANDS = new Set([
+  "open",
+  "openPath",
+  "saveAs",
+  "newMarkdown",
+  "newHtml",
+  "toHtml",
+  "toMarkdown",
+  "exportHtml",
+]);
 
 function limitWorkspace(workspace: Record<string, unknown>): Record<string, unknown> {
   return new Proxy(workspace, {
@@ -64,6 +76,22 @@ function limitWorkspace(workspace: Record<string, unknown>): Record<string, unkn
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
+}
+
+function limitCommands(commands: CommandService): CommandService {
+  return {
+    register(id, handler, title) {
+      if (BLOCKED_COMMANDS.has(id)) throw new Error(`用户插件不能注册命令 ${id}`);
+      commands.register(id, handler, title);
+    },
+    run(id, ...args) {
+      if (BLOCKED_COMMANDS.has(id)) throw new Error(`用户插件不能执行命令 ${id}`);
+      return commands.run(id, ...args);
+    },
+    list() {
+      return commands.list();
+    },
+  };
 }
 
 export function restrictUserPlugin(plugin: Plugin): Plugin {

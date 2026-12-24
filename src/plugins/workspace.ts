@@ -6,6 +6,7 @@ import type { CommandService, HtmlService, MarkdownService, UiService, Workspace
 import type { DocFormat, ViewMode } from "../types";
 import { WELCOME_MARKDOWN } from "../welcome";
 import { countWords } from "../export";
+import { preserveMarkdown } from "../markdown-preserve";
 
 export const workspacePlugin: Plugin = {
   name: "workspace",
@@ -29,7 +30,8 @@ export const workspacePlugin: Plugin = {
         ctx.emit("document/before-serialize");
         if (workspace.view === "source") return ui.source.value;
         if (workspace.format === "html") return html()?.getHtml() ?? ui.source.value;
-        return markdown()?.getMarkdown() ?? ui.source.value;
+        const serialized = markdown()?.getMarkdown() ?? ui.source.value;
+        return preserveMarkdown(pristine, serialized);
       },
       setDirty(dirty: boolean) {
         workspace.dirty = dirty;
@@ -138,7 +140,10 @@ export const workspacePlugin: Plugin = {
       async setView(view: ViewMode) {
         if (view === workspace.view) return;
         if (view === "source") {
-          ui.source.value = workspace.format === "html" ? html()?.getHtml() ?? ui.source.value : markdown()?.getMarkdown() ?? ui.source.value;
+          ui.source.value =
+            workspace.format === "html"
+              ? html()?.getHtml() ?? ui.source.value
+              : preserveMarkdown(pristine, markdown()?.getMarkdown() ?? ui.source.value);
           markdown()?.unmount();
           html()?.unmount();
           ui.editorHost.classList.add("hidden");
@@ -193,6 +198,7 @@ export const workspacePlugin: Plugin = {
       if (workspace.format === "html") {
         markdown()?.unmount();
         html()?.mount(content);
+        void html()?.editor?.whenReady().then(() => refreshChrome());
       } else {
         html()?.unmount();
         markdown()?.mount(content);

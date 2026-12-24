@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Context } from "../src/kernel";
 import { restrictUserPlugin } from "../src/plugin-access";
 import type { DesktopHost } from "../src/host";
+import type { CommandService } from "../src/services";
 
 describe("user plugin access", () => {
   it("blocks raw file and plugin APIs for user plugins", async () => {
@@ -44,5 +45,35 @@ describe("user plugin access", () => {
     await ctx.plugin("probe", plugin);
     expect(calls).toEqual(["setTitle"]);
     expect(ctx.get<DesktopHost>("host").readFile).toBeTypeOf("function");
+  });
+
+  it("blocks privileged commands for user plugins", async () => {
+    const ctx = new Context();
+    const ran: string[] = [];
+    const commands: CommandService = {
+      register() {},
+      run(id) {
+        ran.push(id);
+      },
+      list() {
+        return [];
+      },
+    };
+    ctx.provide("commands", commands);
+
+    const plugin = restrictUserPlugin({
+      name: "probe-commands",
+      inject: ["commands"],
+      apply(pluginCtx) {
+        const limited = pluginCtx.get<CommandService>("commands");
+        expect(() => limited.run("openPath", "/tmp/recent.md")).toThrow(/不能执行命令 openPath/);
+        expect(() => limited.run("saveAs")).toThrow(/不能执行命令 saveAs/);
+        expect(() => limited.run("toHtml")).toThrow(/不能执行命令 toHtml/);
+        limited.run("save");
+      },
+    });
+
+    await ctx.plugin("probe-commands", plugin);
+    expect(ran).toEqual(["save"]);
   });
 });

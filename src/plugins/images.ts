@@ -67,14 +67,22 @@ export const imagesPlugin: Plugin = {
     });
 
     ctx.on("document/open", () => {
-      void resolveLocalImages();
+      void resolveWhenReady();
     });
     ctx.on("view/change", () => {
-      void resolveLocalImages();
+      void resolveWhenReady();
     });
     ctx.on("document/before-serialize", () => {
       restoreLocalImages();
     });
+
+    async function resolveWhenReady() {
+      await resolveLocalImages();
+      const editor = html()?.editor;
+      if (!editor) return;
+      await editor.whenReady();
+      await resolveLocalImages();
+    }
 
     async function resolveLocalImages() {
       if (!workspace.filePath) return;

@@ -7,9 +7,11 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { promisify } = require("node:util");
 const { createFileAccess } = require("./file-access.cjs");
+const { isAppEntryUrl, saveDialogFilters } = require("./app-shell.cjs");
 const {
   assertPluginId,
   assertInstallablePluginId,
+  assertUserPluginManifest,
   assertInside,
   pluginTarget,
   assertSafeZipEntry,
@@ -78,13 +80,7 @@ async function ensureUserDirs() {
 }
 
 function isAppUrl(url) {
-  try {
-    const parsed = new URL(url);
-    if (isDev) return parsed.origin === "http://127.0.0.1:5173";
-    return parsed.protocol === "tinyeditor:" && parsed.host === "app";
-  } catch {
-    return false;
-  }
+  return isAppEntryUrl(url, isDev);
 }
 
 function assertTrustedSender(event) {
@@ -174,6 +170,9 @@ function createWindow() {
 
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (!isAppUrl(url)) event.preventDefault();
+  });
+  mainWindow.webContents.on("will-redirect", (event, url) => {
     if (!isAppUrl(url)) event.preventDefault();
   });
   mainWindow.webContents.on("will-attach-webview", (event) => {
@@ -287,10 +286,7 @@ function registerIpc() {
     const result = await dialog.showSaveDialog(mainWindow, {
       title: "保存文件",
       defaultPath: defaultName,
-      filters: [
-        { name: "Markdown", extensions: ["md"] },
-        { name: "HTML", extensions: ["html", "htm"] },
-      ],
+      filters: saveDialogFilters(defaultName),
     });
     if (result.canceled || !result.filePath) return null;
     fileAccess.grantDocument(result.filePath);
@@ -381,7 +377,7 @@ function registerIpc() {
     const safeId = assertPluginId(id);
     const source = assertInside(catalogDir(), path.join(catalogDir(), safeId), "内置插件路径无效");
     if (!fsSync.existsSync(source)) throw new Error(`找不到内置插件: ${safeId}`);
-    return installPluginDirectory(source);
+    return installPluginDirectory(source, true);
   });
   handle("plugins:uninstall", async (_event, id) => {
     await fs.rm(pluginTarget(pluginsDir(), id), { recursive: true, force: true });
@@ -472,13 +468,18 @@ async function readPlugin(dir, fallbackId, includeSource) {
   };
 }
 
-async function installPluginDirectory(sourceDir) {
+async function installPluginDirectory(sourceDir, fromCatalog = false) {
   const sourceStat = await fs.lstat(sourceDir);
   if (sourceStat.isSymbolicLink()) throw new Error("插件目录不能是符号链接");
   await assertNoSymlinks(sourceDir);
   const plugin = await readPlugin(sourceDir, path.basename(sourceDir), false);
   if (!plugin) throw new Error("插件目录需要 plugin.json，以及 builtin 或 index.js");
-  if (!plugin.builtin) assertInstallablePluginId(plugin.id);
+  if (fromCatalog) {
+    assertPluginId(plugin.id);
+    if (!plugin.builtin) throw new Error("内置插件清单缺少 builtin");
+  } else {
+    assertUserPluginManifest(plugin);
+  }
   const target = pluginTarget(pluginsDir(), plugin.id);
   await fs.rm(target, { recursive: true, force: true });
   await fs.cp(sourceDir, target, { recursive: true });
