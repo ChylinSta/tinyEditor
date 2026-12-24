@@ -8,6 +8,7 @@ import TaskList from "@tiptap/extension-task-list";
 import { Markdown } from "@tiptap/markdown";
 import StarterKit from "@tiptap/starter-kit";
 import { common, createLowlight } from "lowlight";
+import { MarkdownBlockMeta, stampMarkdownBlocks } from "./markdown-block-meta";
 
 const lowlight = createLowlight(common);
 
@@ -17,7 +18,7 @@ export function createMarkdownEditor(
   onUpdate: () => void,
   extraExtensions: Extensions = [],
 ): Editor {
-  return new Editor({
+  const editor = new Editor({
     element,
     extensions: [
       StarterKit.configure({
@@ -45,6 +46,7 @@ export function createMarkdownEditor(
       Markdown.configure({
         markedOptions: { gfm: true, breaks: false },
       }),
+      MarkdownBlockMeta,
       ...extraExtensions,
     ],
     content,
@@ -58,6 +60,10 @@ export function createMarkdownEditor(
     },
     onUpdate,
   });
+  const stamp = () => stampMarkdownBlocks(editor, content);
+  editor.on("create", stamp);
+  stamp();
+  return editor;
 }
 
 export function findInMarkdownEditor(editor: Editor, query: string, fromPos: number): { from: number; to: number } | null {

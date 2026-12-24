@@ -4,53 +4,24 @@ export function preserveMarkdown(original: string, edited: string, loaded = edit
   const loadedBlocks = splitMarkdownBlocks(loaded);
   if (!originalBlocks.length || !editedBlocks.length) return edited;
 
-  const restored =
-    editedBlocks.length === originalBlocks.length
-      ? editedBlocks.map((block, index) => {
-          const loadedSlot = loadedBlocks[index] ?? block;
-          const originalSlot = originalBlocks[index] ?? block;
-          if (sameSerializedBlock(block, loadedSlot)) return originalSlot;
-          return preserveEditedBlock(originalSlot, block);
-        })
-      : restoreWithCommentBlocks(originalBlocks, editedBlocks, loadedBlocks);
+  const restored = editedBlocks.map((block, index) => {
+    const loadedSlot = loadedBlocks[index];
+    const originalSlot = originalBlocks[index];
+    if (loadedSlot && originalSlot && editedBlocks.length === originalBlocks.length && sameSerializedBlock(block, loadedSlot)) {
+      return originalSlot;
+    }
+    return originalSlot && editedBlocks.length === originalBlocks.length ? preserveEditedBlock(originalSlot, block) : decodeCommentEntities(block);
+  });
 
   const trailing = original.endsWith("\n") || edited.endsWith("\n") ? "\n" : "";
   return `${restored.join("\n\n")}${trailing}`;
 }
 
-function restoreWithCommentBlocks(originalBlocks: string[], editedBlocks: string[], loadedBlocks: string[]): string[] {
-  const restored: string[] = [];
-  let editedIndex = 0;
-  for (const original of originalBlocks) {
-    if (isCommentOnly(original)) {
-      restored.push(original);
-      continue;
-    }
-    const edited = editedBlocks[editedIndex];
-    const loaded = loadedBlocks[editedIndex] ?? edited;
-    editedIndex += 1;
-    if (!edited) {
-      restored.push(original);
-      continue;
-    }
-    restored.push(sameSerializedBlock(edited, loaded ?? edited) ? original : preserveEditedBlock(original, edited));
-  }
-  while (editedIndex < editedBlocks.length) {
-    restored.push(editedBlocks[editedIndex] ?? "");
-    editedIndex += 1;
-  }
-  return restored.filter(Boolean);
-}
-
-function isCommentOnly(block: string): boolean {
-  return /^<!--[\s\S]*-->$/.test(block.trim());
-}
-
-function sameSerializedBlock(left: string, right: string): boolean {
+export function sameSerializedBlock(left: string, right: string): boolean {
   return normalizeSerializerNoise(left) === normalizeSerializerNoise(right);
 }
 
-function preserveEditedBlock(original: string, edited: string): string {
+export function preserveEditedBlock(original: string, edited: string): string {
   let next = decodeCommentEntities(edited);
   if (blockKind(original) === "list" && blockKind(next) === "list" && listKind(original) === listKind(next)) {
     next = restoreListMarkers(original, next);
@@ -58,11 +29,18 @@ function preserveEditedBlock(original: string, edited: string): string {
   if (/<br\s*\/?>/i.test(original) && !/<br\s*\/?>/i.test(next)) {
     next = next.replace(/ {2}\n/g, "<br>");
   }
+  if (commentSignature(original) !== commentSignature(next)) {
+    return next;
+  }
   if (/<[a-zA-Z!/?]/.test(original)) {
     const restored = reapplyInlineHtml(original, next);
     if (isWellFormedInline(restored)) next = restored;
   }
   return next;
+}
+
+function commentSignature(block: string): string {
+  return [...block.matchAll(/<!--([\s\S]*?)-->/g)].map((match) => match[1] ?? "").join("|");
 }
 
 function listKind(block: string): "ordered" | "bullet" | "mixed" {
@@ -156,7 +134,7 @@ function visibleText(block: string): string {
     .trim();
 }
 
-function decodeCommentEntities(block: string): string {
+export function decodeCommentEntities(block: string): string {
   return block.replace(/&lt;!--([\s\S]*?)--&gt;/g, "<!--$1-->");
 }
 

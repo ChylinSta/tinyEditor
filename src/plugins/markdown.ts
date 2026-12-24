@@ -1,6 +1,7 @@
 import type { Extensions } from "@tiptap/core";
 import type { Plugin } from "../kernel";
 import { createMarkdownEditor } from "../markdown-editor";
+import { serializePreservedMarkdown, stampMarkdownBlocks } from "../markdown-block-meta";
 import type { MarkdownService, UiService } from "../services";
 
 export const markdownPlugin: Plugin = {
@@ -26,13 +27,14 @@ export const markdownPlugin: Plugin = {
         service.editor = createMarkdownEditor(ui.editorHost, content, () => {
           ctx.emit("document/change");
         }, extraExtensions);
+        stampMarkdownBlocks(service.editor, content);
       },
       unmount() {
         service.editor?.destroy();
         service.editor = null;
       },
       getMarkdown() {
-        return service.editor?.getMarkdown() ?? "";
+        return service.editor ? serializePreservedMarkdown(service.editor) : "";
       },
       getHtml() {
         return service.editor?.getHTML() ?? "";

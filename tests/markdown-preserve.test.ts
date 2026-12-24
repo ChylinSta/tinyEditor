@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { serializePreservedMarkdown, stampMarkdownBlocks } from "../src/markdown-block-meta";
+import { createMarkdownEditor } from "../src/markdown-editor";
 import { preserveMarkdown } from "../src/markdown-preserve";
 
 describe("markdown preserve", () => {
@@ -161,6 +163,108 @@ Hello world
     const second = preserveMarkdown(first, "Hello world\n", "Hello WORLD\n");
     expect(second).toContain("Hello <span class=\"x\">world</span>");
     expect(second).not.toContain("WORLD");
+  });
+});
+
+function replaceText(editor: ReturnType<typeof createMarkdownEditor>, search: string, replacement: string): void {
+  let from = -1;
+  editor.state.doc.descendants((node, pos) => {
+    if (!node.isText || !node.text || from !== -1) return;
+    const index = node.text.indexOf(search);
+    if (index !== -1) from = pos + index;
+  });
+  if (from === -1) return;
+  editor.view.dispatch(editor.state.tr.insertText(replacement, from, from + search.length));
+}
+
+function editMarkdown(source: string, edit: (editor: ReturnType<typeof createMarkdownEditor>) => void): string {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const editor = createMarkdownEditor(host, source, () => {});
+  stampMarkdownBlocks(editor, source);
+  edit(editor);
+  const saved = serializePreservedMarkdown(editor);
+  editor.destroy();
+  host.remove();
+  return saved;
+}
+
+describe("markdown block preservation", () => {
+  const doc = "# 标题\n\n<!-- keep -->\n\nHello world\n";
+
+  it("keeps an untouched document byte-equivalent in content", () => {
+    expect(editMarkdown(doc, () => {})).toContain("# 标题");
+    expect(editMarkdown(doc, () => {})).toContain("<!-- keep -->");
+    expect(editMarkdown(doc, () => {})).toContain("Hello world");
+    expect(editMarkdown('Hello <span class="x">world</span>\n', () => {})).toContain('<span class="x">world</span>');
+  });
+
+  it("deletes paragraphs and block comments instead of restoring them", () => {
+    const withoutParagraph = editMarkdown(doc, (editor) => {
+      const last = editor.state.doc.lastChild;
+      if (!last) return;
+      const pos = editor.state.doc.content.size - last.nodeSize;
+      editor.view.dispatch(editor.state.tr.delete(pos, pos + last.nodeSize));
+    });
+    expect(withoutParagraph).toContain("<!-- keep -->");
+    expect(withoutParagraph).not.toContain("Hello world");
+
+    const withoutComment = editMarkdown(doc, (editor) => {
+      const comment = editor.state.doc.child(1);
+      let pos = 0;
+      editor.state.doc.forEach((node, offset, index) => {
+        if (index === 1) pos = offset;
+        void node;
+      });
+      editor.view.dispatch(editor.state.tr.delete(pos, pos + comment.nodeSize));
+    });
+    expect(withoutComment).toContain("# 标题");
+    expect(withoutComment).toContain("Hello world");
+    expect(withoutComment).not.toContain("<!-- keep -->");
+  });
+
+  it("adds a paragraph without duplicating the previous block", () => {
+    const saved = editMarkdown(doc, (editor) => {
+      editor.commands.insertContentAt(editor.state.doc.content.size, {
+        type: "paragraph",
+        content: [{ type: "text", text: "新增" }],
+      });
+    });
+    expect(saved.match(/Hello world/g)?.length).toBe(1);
+    expect(saved).toContain("新增");
+    expect(saved).toContain("<!-- keep -->");
+  });
+
+  it("keeps edits and deletions of inline comments", () => {
+    const edited = editMarkdown("Hello <!-- keep --> world\n", (editor) => {
+      replaceText(editor, "keep", "kept");
+    });
+    expect(edited).toContain("kept");
+    expect(edited).not.toContain("<!-- keep -->");
+
+    const removed = editMarkdown("Hello <!-- keep --> world\n", (editor) => {
+      replaceText(editor, "<!-- keep -->", "");
+    });
+    expect(removed).not.toContain("<!-- keep -->");
+    expect(removed).toContain("Hello");
+    expect(removed).toContain("world");
+  });
+
+  it("uses the saved node snapshot after a later revert", () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const editor = createMarkdownEditor(host, 'Hello <span class="x">world</span>\n', () => {});
+    stampMarkdownBlocks(editor, 'Hello <span class="x">world</span>\n');
+    replaceText(editor, "world", "WORLD");
+    const first = serializePreservedMarkdown(editor);
+    expect(first).toContain("WORLD");
+    stampMarkdownBlocks(editor, first);
+    expect(editor.state.doc.firstChild?.attrs.teOriginal).toContain("WORLD");
+    replaceText(editor, "WORLD", "world");
+    const second = serializePreservedMarkdown(editor);
+    expect(second).toContain('Hello <span class="x">world</span>');
+    editor.destroy();
+    host.remove();
   });
 });
 

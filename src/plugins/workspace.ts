@@ -6,8 +6,8 @@ import type { CommandService, HtmlService, MarkdownService, UiService, Workspace
 import type { DocFormat, ViewMode } from "../types";
 import { WELCOME_MARKDOWN } from "../welcome";
 import { countWords } from "../export";
-import { preserveMarkdown } from "../markdown-preserve";
 import { marked } from "marked";
+import { stampMarkdownBlocks } from "../markdown-block-meta";
 
 export const workspacePlugin: Plugin = {
   name: "workspace",
@@ -21,8 +21,6 @@ export const workspacePlugin: Plugin = {
 
     let loading = false;
     let pristine = "";
-    let baseline = "";
-    let loadedSerialized = "";
     const workspace: WorkspaceService = {
       format: "markdown",
       view: "wysiwyg",
@@ -37,8 +35,7 @@ export const workspacePlugin: Plugin = {
           ctx.emit("document/after-serialize");
           return content;
         }
-        const serialized = markdown()?.getMarkdown() ?? ui.source.value;
-        const content = preserveMarkdown(baseline, serialized, loadedSerialized || serialized);
+        const content = markdown()?.getMarkdown() ?? ui.source.value;
         ctx.emit("document/after-serialize");
         return content;
       },
@@ -54,8 +51,6 @@ export const workspacePlugin: Plugin = {
         workspace.view = "wysiwyg";
         workspace.dirty = false;
         pristine = content;
-        baseline = content;
-        loadedSerialized = "";
         ui.source.value = content;
         showWysiwyg(content);
         refreshChrome();
@@ -113,8 +108,7 @@ export const workspacePlugin: Plugin = {
           return;
         }
         pristine = content;
-        baseline = content;
-        loadedSerialized = markdown()?.getMarkdown() ?? content;
+        if (markdown()?.editor) stampMarkdownBlocks(markdown()!.editor!, content);
         workspace.dirty = false;
         refreshChrome();
         ui.toast("已保存");
@@ -143,8 +137,7 @@ export const workspacePlugin: Plugin = {
         workspace.fileName = path.split(/[\\/]/).at(-1) || workspace.fileName;
         workspace.format = detectFormat(workspace.fileName) ?? workspace.format;
         pristine = content;
-        baseline = content;
-        loadedSerialized = markdown()?.getMarkdown() ?? content;
+        if (markdown()?.editor) stampMarkdownBlocks(markdown()!.editor!, content);
         workspace.dirty = false;
         await host.addRecent(path);
         refreshChrome();
@@ -163,8 +156,7 @@ export const workspacePlugin: Plugin = {
           ui.source.focus();
         } else {
           const content = ui.source.value;
-          baseline = content;
-          showWysiwyg(content);
+            showWysiwyg(content);
         }
         workspace.view = view;
         refreshChrome();
@@ -215,14 +207,12 @@ export const workspacePlugin: Plugin = {
       } else {
         html()?.unmount();
         markdown()?.mount(content);
-        loadedSerialized = markdown()?.getMarkdown() ?? content;
       }
     }
 
     async function collectContent() {
       if (workspace.view === "source") {
         const content = workspace.getContent();
-        baseline = content;
         showWysiwyg(content);
         workspace.view = "wysiwyg";
         return content;
