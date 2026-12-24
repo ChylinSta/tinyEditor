@@ -126,8 +126,9 @@ Hello world
       "Hello WORLD EXTRA\n",
       "Hello world extra\n",
     );
-    expect(crossed).toContain('<span class="x">');
-    expect(crossed).toContain("</span>");
+    expect(crossed).toContain("WORLD");
+    expect(crossed).toContain("EXTRA");
+    expect(crossed).not.toContain("WORLD EXTRA</span>");
     expect(isBalanced(crossed)).toBe(true);
   });
 
@@ -305,10 +306,78 @@ Hello <span class="x">world</span>
     const saved = editMarkdown('Hello <span class="x">world</span> extra\n', (editor) => {
       replaceText(editor, "world extra", "WORLD EXTRA");
     });
-    expect(saved).toContain("<span");
-    expect(saved).toContain("</span>");
-    expect(saved).toContain("WORLD");
-    expect(saved).toContain("EXTRA");
+    expect(saved).toContain("Hello WORLD EXTRA");
+    expect(saved).not.toContain("WORLD EXTRA</span>");
+    expect(visibleOf(saved)).toContain("Hello WORLD EXTRA");
+  });
+
+  it("keeps HTML blocks, references, footnotes, and front matter on dirty save", () => {
+    const html = editMarkdown("<div>\nhello\n\nworld\n</div>\n\n后一段\n", (editor) => {
+      replaceText(editor, "后一段", "后一段改");
+    });
+    expect(html).toContain("<div>");
+    expect(html).toContain("</div>");
+    expect(html).toContain("hello");
+    expect(html).toContain("world");
+    expect(html).toContain("后一段改");
+
+    const link = editMarkdown("See [docs]\n\n[docs]: https://example.com\n", (editor) => {
+      replaceText(editor, "See", "SeeX");
+    });
+    expect(link).toContain("SeeX [docs]");
+    expect(link).toContain("[docs]: https://example.com");
+    expect(link).not.toContain("[docs](https://example.com)");
+
+    const footnote = editMarkdown("Hello[^1]\n\n[^1]: note\n", (editor) => {
+      replaceText(editor, "Hello", "HelloX");
+    });
+    expect(footnote).toContain("HelloX[^1]");
+    expect(footnote).toContain("[^1]: note");
+    expect(footnote).not.toContain("[^1](note)");
+
+    const front = editMarkdown("---\ntitle: x\n---\n\nHello\n", (editor) => {
+      replaceText(editor, "Hello", "HelloX");
+    });
+    expect(front.startsWith("---\ntitle: x\n---")).toBe(true);
+    expect(front).toContain("HelloX");
+    expect(front).not.toContain("# title: x");
+  });
+
+  it("does not move a span onto the wrong text or drop an insertion", () => {
+    const remapped = editMarkdown('Hello <span class="x">world</span> extra\n', (editor) => {
+      replaceText(editor, "Hello world", "Hi WORLD");
+    });
+    expect(visibleOf(remapped)).toContain("Hi WORLD extra");
+    expect(remapped).not.toContain("H<span");
+
+    const inserted = editMarkdown('Hello <span class="x">world</span> extra\n', (editor) => {
+      replaceText(editor, "world", "world!");
+    });
+    expect(inserted).toContain("world!");
+    expect(visibleOf(inserted)).toContain("Hello world! extra");
+  });
+
+  it("keeps sidecar metadata when the editor stamps itself on create", () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const editor = createMarkdownEditor(host, "See [docs]\n\n[docs]: https://example.com\n", () => {});
+    replaceText(editor, "See", "SeeX");
+    const saved = serializePreservedMarkdown(editor);
+    expect(saved).toContain("SeeX [docs]");
+    expect(saved).toContain("[docs]: https://example.com");
+    editor.destroy();
+    host.remove();
+  });
+
+  it("never drops the visible text the user typed", () => {
+    const cases = [
+      editMarkdown("# 标题\n\nHello world\n", (editor) => replaceText(editor, "Hello", "HelloX")),
+      editMarkdown('Hello <span class="x">world</span> extra\n', (editor) => replaceText(editor, "world extra", "WORLD EXTRA")),
+      editMarkdown("<div>\nhello\n\nworld\n</div>\n\n后一段\n", (editor) => replaceText(editor, "后一段", "后一段改")),
+    ];
+    expect(visibleOf(cases[0] ?? "")).toContain("HelloX");
+    expect(visibleOf(cases[1] ?? "")).toContain("WORLD EXTRA");
+    expect(visibleOf(cases[2] ?? "")).toContain("后一段改");
   });
 
   it("keeps compact table spacing after a cell edit", () => {
@@ -338,6 +407,13 @@ Hello <span class="x">world</span>
     host.remove();
   });
 });
+
+function visibleOf(markdown: string): string {
+  return markdown
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<[^>]+>/g, "")
+    .replace(/[#>*_`~\-]/g, "");
+}
 
 function isBalanced(block: string): boolean {
   const stack: string[] = [];

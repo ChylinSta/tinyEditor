@@ -9,6 +9,8 @@ import { Markdown } from "@tiptap/markdown";
 import StarterKit from "@tiptap/starter-kit";
 import { common, createLowlight } from "lowlight";
 import { MarkdownBlockMeta, stampMarkdownBlocks } from "./markdown-block-meta";
+import { extractMarkdownSidecar } from "./markdown-sidecar";
+import { RawHtmlBlock } from "./raw-html-block";
 
 const lowlight = createLowlight(common);
 
@@ -47,9 +49,10 @@ export function createMarkdownEditor(
         markedOptions: { gfm: true, breaks: false },
       }),
       MarkdownBlockMeta,
+      RawHtmlBlock,
       ...extraExtensions,
     ],
-    content,
+    content: extractMarkdownSidecar(content).body,
     contentType: "markdown",
     autofocus: "end",
     editorProps: {
@@ -60,6 +63,8 @@ export function createMarkdownEditor(
     },
     onUpdate,
   });
+  const sidecar = extractMarkdownSidecar(content);
+  (editor.storage as unknown as { markdownBlockMeta: { sidecar: typeof sidecar } }).markdownBlockMeta.sidecar = sidecar;
   const stamp = () => stampMarkdownBlocks(editor, content);
   editor.on("create", stamp);
   stamp();

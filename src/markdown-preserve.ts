@@ -1,4 +1,5 @@
 import { marked } from "marked";
+import { readRawHtmlBlock } from "./raw-html-block";
 
 export function preserveMarkdown(original: string, edited: string, loaded = edited): string {
   const originalBlocks = splitMarkdownBlocks(original);
@@ -39,7 +40,7 @@ export function preserveEditedBlock(original: string, edited: string): string {
   }
   if (/<[a-zA-Z!/?]/.test(original)) {
     const restored = reapplyInlineHtml(original, next);
-    if (isWellFormedInline(restored)) next = restored;
+    if (isWellFormedInline(restored) && visibleText(restored) === visibleText(next)) next = restored;
   }
   return next;
 }
@@ -92,81 +93,19 @@ function applyVisibleEdit(original: string, originalVisible: string, editedVisib
     suffix += 1;
   }
 
-  const start = markdownIndexForVisible(original, prefix, true);
+  let start = markdownIndexForVisible(original, prefix, true);
   const end = markdownIndexForVisible(original, originalVisible.length - suffix, false);
-  if (start < 0 || end < start) return original;
+  if (start > end) start = markdownIndexForVisible(original, prefix, false);
+  if (start < 0 || end < start) return editedVisible;
+  if (crossesTagBoundary(original, start, end)) return editedVisible;
   const next = `${original.slice(0, start)}${editedVisible.slice(prefix, editedVisible.length - suffix)}${original.slice(end)}`;
-  if (isWellFormedInline(next)) return next;
-  const remapped = remapInlineTags(original, originalVisible, editedVisible, prefix, suffix);
-  return isWellFormedInline(remapped) ? remapped : editedVisible;
+  if (!isWellFormedInline(next) || visibleText(next) !== editedVisible) return editedVisible;
+  return next;
 }
 
-function remapInlineTags(
-  original: string,
-  originalVisible: string,
-  editedVisible: string,
-  prefix: number,
-  suffix: number,
-): string {
-  const tags = inlineTagPositions(original);
-  const delta = editedVisible.length - originalVisible.length;
-  const mapped = tags.map((tag) => {
-    let index = tag.index;
-    if (tag.index <= prefix) index = tag.index;
-    else if (tag.index >= originalVisible.length - suffix) index = tag.index + delta;
-    else index = tag.closing ? editedVisible.length - suffix : prefix;
-    return { ...tag, index };
-  });
-  const kept = dropEmptyTagPairs(mapped);
-  let output = "";
-  let cursor = 0;
-  for (const tag of kept) {
-    const index = Math.max(0, Math.min(editedVisible.length, tag.index));
-    output += editedVisible.slice(cursor, index) + tag.raw;
-    cursor = index;
-  }
-  return output + editedVisible.slice(cursor);
-}
-
-function inlineTagPositions(markdown: string): Array<{ raw: string; index: number; closing: boolean; name: string }> {
-  const tags: Array<{ raw: string; index: number; closing: boolean; name: string }> = [];
-  let visible = 0;
-  let index = 0;
-  while (index < markdown.length) {
-    if (markdown.startsWith("<!--", index)) {
-      const close = markdown.indexOf("-->", index + 4);
-      index = close === -1 ? markdown.length : close + 3;
-      continue;
-    }
-    if (markdown[index] === "<") {
-      const close = markdown.indexOf(">", index);
-      if (close === -1) break;
-      const raw = markdown.slice(index, close + 1);
-      const name = raw.match(/^<\/?([a-zA-Z][\w:-]*)/)?.[1]?.toLowerCase() ?? "";
-      tags.push({ raw, index: visible, closing: raw.startsWith("</"), name });
-      index = close + 1;
-      continue;
-    }
-    visible += 1;
-    index += 1;
-  }
-  return tags;
-}
-
-function dropEmptyTagPairs(
-  tags: Array<{ raw: string; index: number; closing: boolean; name: string }>,
-): Array<{ raw: string; index: number; closing: boolean; name: string }> {
-  const drop = new Set<number>();
-  for (let i = 0; i < tags.length; i += 1) {
-    const open = tags[i];
-    if (!open || open.closing) continue;
-    const closeIndex = tags.findIndex((tag, offset) => offset > i && tag.closing && tag.name === open.name && tag.index === open.index);
-    if (closeIndex !== -1) {
-      drop.add(i);
-      drop.add(closeIndex);
-    }
-  }
-  return tags.filter((_, index) => !drop.has(index));
+function crossesTagBoundary(markdown: string, start: number, end: number): boolean {
+  const slice = markdown.slice(start, end);
+  return /<\/?[a-zA-Z][\w:-]*\b[^>]*>/.test(slice);
 }
 
 function markdownIndexForVisible(markdown: string, visibleIndex: number, skipLeadingTags: boolean): number {
@@ -188,7 +127,7 @@ function markdownIndexForVisible(markdown: string, visibleIndex: number, skipLea
     index += 1;
   }
   if (skipLeadingTags) {
-    while (index < markdown.length && markdown[index] === "<") {
+    while (index < markdown.length && markdown[index] === "<" && markdown[index + 1] !== "/") {
       if (markdown.startsWith("<!--", index)) {
         const close = markdown.indexOf("-->", index + 4);
         index = close === -1 ? markdown.length : close + 3;
@@ -247,37 +186,33 @@ function normalizeSerializerNoise(block: string): string {
 }
 
 export function splitMarkdownBlocks(source: string): string[] {
+  const normalized = source.replace(/\r\n/g, "\n");
+  const blocks: string[] = [];
+  let rest = normalized;
+  while (rest.length) {
+    const html = readRawHtmlBlock(rest);
+    if (html) {
+      blocks.push(html.replace(/^\n+|\n+$/g, ""));
+      rest = rest.slice(html.length).replace(/^\n+/, "");
+      continue;
+    }
+    const nextHtml = rest.search(/\n {0,3}<\/?[A-Za-z][\w:-]*\b/);
+    const chunk = nextHtml === -1 ? rest : rest.slice(0, nextHtml + 1);
+    blocks.push(...splitMarkedBlocks(chunk));
+    rest = nextHtml === -1 ? "" : rest.slice(nextHtml + 1);
+  }
+  return blocks.filter(Boolean);
+}
+
+function splitMarkedBlocks(source: string): string[] {
   const tokens = marked.lexer(source.replace(/\r\n/g, "\n"), { gfm: true });
   const blocks: string[] = [];
-  let pending = "";
-
-  const flushPending = () => {
-    const block = pending.replace(/^\n+|\n+$/g, "");
-    if (block) blocks.push(block);
-    pending = "";
-  };
-
   for (const token of tokens) {
+    if (token.type === "space" || token.type === "def") continue;
     const raw = "raw" in token && typeof token.raw === "string" ? token.raw : "";
-    if (token.type === "space") {
-      if (pending && htmlBlockOpen(pending)) pending += raw;
-      else flushPending();
-      continue;
-    }
-    if (pending && htmlBlockOpen(pending)) {
-      pending += raw;
-      if (!htmlBlockOpen(pending)) flushPending();
-      continue;
-    }
-    flushPending();
-    if (token.type === "html" && htmlBlockOpen(raw)) {
-      pending = raw;
-      continue;
-    }
     const block = raw.replace(/^\n+|\n+$/g, "");
     if (block) blocks.push(block);
   }
-  flushPending();
   return blocks;
 }
 
@@ -290,12 +225,6 @@ export function blockFingerprint(block: string): string {
     .replace(/^\s*([-*+]|\d+\.)\s+/gm, "")
     .replace(/[`*_~|]/g, "")
     .replace(/\s+/g, "");
-}
-
-function htmlBlockOpen(source: string): boolean {
-  const openings = [...source.matchAll(/<([a-zA-Z][\w:-]*)\b[^>]*>/g)].filter((match) => !/\/>$/.test(match[0]));
-  const closings = [...source.matchAll(/<\/([a-zA-Z][\w:-]*)\s*>/g)];
-  return openings.length > closings.length;
 }
 
 function restoreTableLayout(original: string, edited: string): string {

@@ -8,6 +8,7 @@ import {
   sameSerializedBlock,
   splitMarkdownBlocks,
 } from "./markdown-preserve";
+import { attachMarkdownSidecar, extractMarkdownSidecar, type MarkdownSidecar } from "./markdown-sidecar";
 
 const BLOCK_TYPES = [
   "paragraph",
@@ -20,10 +21,14 @@ const BLOCK_TYPES = [
   "horizontalRule",
   "taskList",
   "image",
+  "rawHtmlBlock",
 ];
 
 export const MarkdownBlockMeta = Extension.create({
   name: "markdownBlockMeta",
+  addStorage() {
+    return { sidecar: null as MarkdownSidecar | null };
+  },
   addGlobalAttributes() {
     return [
       {
@@ -38,7 +43,9 @@ export const MarkdownBlockMeta = Extension.create({
 });
 
 export function stampMarkdownBlocks(editor: Editor, original: string): void {
-  const blocks = splitMarkdownBlocks(original);
+  const sidecar = extractMarkdownSidecar(original);
+  sidecarStorage(editor).sidecar = sidecar;
+  const blocks = splitMarkdownBlocks(sidecar.body);
   const nodes = topLevelNodes(editor);
   const aligned = alignBlocks(editor, nodes, blocks);
   const { tr } = editor.state;
@@ -97,7 +104,12 @@ export function serializePreservedMarkdown(editor: Editor): string {
     parts.push(original ? preserveEditedBlock(original, serialized) : decodeCommentEntities(serialized));
   });
   const body = parts.filter((part) => part.length > 0).join("\n\n");
-  return body ? `${body}\n` : "";
+  const serialized = body ? `${body}\n` : "";
+  return attachMarkdownSidecar(serialized, sidecarStorage(editor).sidecar ?? undefined);
+}
+
+function sidecarStorage(editor: Editor): { sidecar: MarkdownSidecar | null } {
+  return (editor.storage as unknown as { markdownBlockMeta: { sidecar: MarkdownSidecar | null } }).markdownBlockMeta;
 }
 
 function topLevelNodes(editor: Editor): Array<{ node: ProseMirrorNode; pos: number }> {
