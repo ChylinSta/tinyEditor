@@ -112,7 +112,9 @@ export function readRawHtmlBlock(source: string, allowType7 = true): string | nu
     const line = lines[index] ?? "";
     raw += (index === 0 ? "" : "\n") + line;
     if (kind.end === "close" && htmlBlockClosed(raw, kind.close)) return raw;
-    if (kind.end === "blank" && (index === lines.length - 1 || !(lines[index + 1] ?? "").trim())) return raw;
+    if (kind.end === "blank" && (index === lines.length - 1 || !(lines[index + 1] ?? "").trim())) {
+      return continueClosedHtml(lines, index) ?? raw;
+    }
   }
   return raw || null;
 }
@@ -120,23 +122,35 @@ export function readRawHtmlBlock(source: string, allowType7 = true): string | nu
 export function canRenderHtml(raw: string): boolean {
   const trimmed = raw.trim();
   if (!trimmed || /^<!--/.test(trimmed) || /^<\?/.test(trimmed) || /^<!/.test(trimmed)) return false;
+  if (/^<(script|style|textarea|pre)\b/i.test(trimmed)) return false;
+  if (/<(script|iframe|object|embed)\b/i.test(trimmed)) return false;
   return /^<\/?[A-Za-z]/.test(trimmed);
 }
 
 export function applyRenderedText(raw: string, renderedText: string): string {
-  const originalText = raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  const parts = splitHtmlParts(raw);
+  const textIndexes = parts
+    .map((part, index) => ({ part, index }))
+    .filter((item) => !item.part.startsWith("<") && item.part.trim());
   const next = renderedText.replace(/\s+/g, " ").trim();
   if (!next) return "";
-  if (!originalText || originalText === next) return raw;
-  return raw.replace(originalText, next);
+  if (textIndexes.length !== 1) return raw;
+  const current = textIndexes[0];
+  if (!current) return raw;
+  const leading = current.part.match(/^\s*/)?.[0] ?? "";
+  const trailing = current.part.match(/\s*$/)?.[0] ?? "";
+  if (current.part.trim() === next) return raw;
+  parts[current.index] = `${leading}${next}${trailing}`;
+  return parts.join("");
 }
 
 export function sanitizeHtml(raw: string): string {
   const template = document.createElement("template");
   template.innerHTML = raw;
-  template.content.querySelectorAll("script,style").forEach((node) => node.remove());
+  template.content.querySelectorAll("script,style,iframe,object,embed,form,meta,base,link").forEach((node) => node.remove());
   template.content.querySelectorAll("*").forEach((element) => {
     element.removeAttribute("contenteditable");
+    element.removeAttribute("srcdoc");
     if (element.classList.contains("te-html-render")) element.removeAttribute("class");
     for (const attr of [...element.attributes]) {
       if (/^on/i.test(attr.name) || /^\s*javascript:/i.test(attr.value)) element.removeAttribute(attr.name);
@@ -156,12 +170,59 @@ function htmlBlockKind(line: string, allowType7: boolean): { end: "close" | "bla
   const tag = trimmed.match(/^<\/?([A-Za-z][\w:-]*)\b/)?.[1] ?? "";
   if (/^(script|pre|style|textarea)$/i.test(tag)) return { end: "close", close: `</${tag}>` };
   if (TYPE6.test(tag)) return { end: "blank", close: "" };
+  if (/^svg$/i.test(tag)) return { end: "close", close: "</svg>" };
   if (allowType7 && /^<\/?[A-Za-z][\w:-]*(?:\s[^>]*)?>\s*$/.test(trimmed)) return { end: "blank", close: "" };
   return null;
 }
 
 function isAutolink(line: string): boolean {
   return /^<[A-Za-z][A-Za-z0-9+.-]*:[^>\s]*>$/.test(line) || /^<[^>\s]+@[^>\s]+>$/.test(line);
+}
+
+function continueClosedHtml(lines: string[], blankIndex: number): string | null {
+  const first = lines[0] ?? "";
+  const tag = first.trim().match(/^<([A-Za-z][\w:-]*)\b/)?.[1];
+  if (!tag || !TYPE6.test(tag)) return null;
+  const before = lines.slice(0, blankIndex + 1).join("\n");
+  if (!before.replace(/<[^>]+>/g, "").trim()) return null;
+  const rest = lines.slice(blankIndex + 1).join("\n");
+  if (!new RegExp(`</${tag}\\s*>`, "i").test(rest)) return null;
+  let raw = before;
+  for (let index = blankIndex + 1; index < lines.length; index += 1) {
+    raw += `\n${lines[index] ?? ""}`;
+    if (new RegExp(`</${tag}\\s*>`, "i").test(raw)) return raw.replace(/\n+$/, "");
+  }
+  return null;
+}
+
+function splitHtmlParts(raw: string): string[] {
+  const parts: string[] = [];
+  let text = "";
+  let index = 0;
+  while (index < raw.length) {
+    if (raw[index] !== "<") {
+      text += raw[index];
+      index += 1;
+      continue;
+    }
+    if (text) parts.push(text);
+    text = "";
+    let quote = "";
+    let end = index + 1;
+    while (end < raw.length) {
+      const char = raw[end] ?? "";
+      if (quote) {
+        if (char === quote) quote = "";
+      } else if (char === '"' || char === "'") quote = char;
+      else if (char === ">") break;
+      end += 1;
+    }
+    parts.push(raw.slice(index, Math.min(raw.length, end + 1)));
+    parts.push("");
+    index = end + 1;
+  }
+  if (text) parts.push(text);
+  return parts;
 }
 
 function htmlBlockClosed(raw: string, close: string): boolean {

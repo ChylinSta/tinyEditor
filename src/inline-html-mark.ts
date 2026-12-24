@@ -1,4 +1,4 @@
-import { Mark, mergeAttributes } from "@tiptap/core";
+import { Mark } from "@tiptap/core";
 
 export const InlineHtmlMark = Mark.create({
   name: "inlineHtml",
@@ -11,10 +11,22 @@ export const InlineHtmlMark = Mark.create({
     };
   },
   parseHTML() {
-    return [{ tag: "span[data-inline-html]" }];
+    return [{ tag: "span[data-inline-html]" }, { tag: "b[data-inline-html]" }, { tag: "a[data-inline-html]" }];
   },
-  renderHTML({ HTMLAttributes }) {
-    return ["span", mergeAttributes(HTMLAttributes, { "data-inline-html": "true" }), 0];
+  renderHTML({ mark }) {
+    const tags = parseOpenTags(String(mark.attrs.open ?? ""));
+    if (!tags.length) return ["span", { "data-inline-html": "true" }, 0];
+    let node: [string, Record<string, string>, number] | [string, Record<string, string>, unknown] = [
+      tags[tags.length - 1]?.name ?? "span",
+      { ...(tags[tags.length - 1]?.attrs ?? {}), "data-inline-html": "true" },
+      0,
+    ];
+    for (let index = tags.length - 2; index >= 0; index -= 1) {
+      const tag = tags[index];
+      if (!tag) continue;
+      node = [tag.name, { ...tag.attrs, "data-inline-html": "true" }, node];
+    }
+    return node;
   },
   markdownTokenName: "inlineHtml",
   markdownTokenizer: {
@@ -24,22 +36,18 @@ export const InlineHtmlMark = Mark.create({
       return src.search(/<\/?[A-Za-z][\w:-]*\b/);
     },
     tokenize(src: string) {
-      const open = src.match(/^<([A-Za-z][\w:-]*)(\s[^>]*)?>/);
-      if (!open || open[0].startsWith("</") || /\/>$/.test(open[0])) return undefined;
-      const name = open[1] ?? "";
-      const close = `</${name}>`;
-      const end = src.toLowerCase().indexOf(close.toLowerCase(), open[0].length);
-      if (end === -1) {
-        return { type: "inlineHtml", raw: open[0], text: open[0], open: "", close: "" };
+      const open = readOpenTag(src);
+      if (!open || open.closing || open.selfClosing) return undefined;
+      const close = findCloseTag(src, open.name, open.raw.length);
+      if (!close) {
+        return { type: "inlineHtml", raw: open.raw, text: open.raw, open: "", close: "" };
       }
-      const inner = src.slice(open[0].length, end);
-      if (/<\/?[A-Za-z]/.test(inner)) return undefined;
       return {
         type: "inlineHtml",
-        raw: src.slice(0, end + close.length),
-        text: inner,
-        open: open[0],
-        close: src.slice(end, end + close.length),
+        raw: src.slice(0, close.end),
+        text: src.slice(open.raw.length, close.start),
+        open: open.raw,
+        close: src.slice(close.start, close.end),
       };
     },
   },
@@ -48,6 +56,18 @@ export const InlineHtmlMark = Mark.create({
     const content = helpers.parseInline?.(helpers.tokenizeInline?.(String(token.text ?? "")) ?? []) ?? [
       { type: "text", text: String(token.text ?? "") },
     ];
+    const nested = content.length === 1 ? content[0] : null;
+    const nestedMark = nested?.marks?.find((mark) => mark.type === "inlineHtml");
+    if (nested && nestedMark) {
+      return {
+        mark: "inlineHtml",
+        attrs: {
+          open: `${String(token.open ?? "")}${String(nestedMark.attrs?.open ?? "")}`,
+          close: `${String(nestedMark.attrs?.close ?? "")}${String(token.close ?? "")}`,
+        },
+        content: [{ type: "text", text: String(nested.text ?? "") }],
+      };
+    }
     return {
       mark: "inlineHtml",
       attrs: { open: String(token.open ?? ""), close: String(token.close ?? "") },
@@ -61,3 +81,71 @@ export const InlineHtmlMark = Mark.create({
     return `${open}${inner}${close}`;
   },
 });
+
+export function readOpenTag(src: string): { raw: string; name: string; closing: boolean; selfClosing: boolean } | null {
+  if (!src.startsWith("<")) return null;
+  let index = 1;
+  const closing = src[index] === "/";
+  if (closing) index += 1;
+  const nameMatch = src.slice(index).match(/^[A-Za-z][\w:-]*/);
+  if (!nameMatch) return null;
+  index += nameMatch[0].length;
+  let quote = "";
+  while (index < src.length) {
+    const char = src[index] ?? "";
+    if (quote) {
+      if (char === quote) quote = "";
+    } else if (char === '"' || char === "'") {
+      quote = char;
+    } else if (char === ">") {
+      const raw = src.slice(0, index + 1);
+      return { raw, name: nameMatch[0].toLowerCase(), closing, selfClosing: /\/\s*>$/.test(raw) };
+    }
+    index += 1;
+  }
+  return null;
+}
+
+function findCloseTag(src: string, name: string, from: number): { start: number; end: number } | null {
+  let depth = 1;
+  let index = from;
+  while (index < src.length) {
+    const next = src.indexOf("<", index);
+    if (next === -1) return null;
+    const tag = readOpenTag(src.slice(next));
+    if (!tag) {
+      index = next + 1;
+      continue;
+    }
+    if (tag.name === name && !tag.selfClosing) depth += tag.closing ? -1 : 1;
+    if (depth === 0) return { start: next, end: next + tag.raw.length };
+    index = next + tag.raw.length;
+  }
+  return null;
+}
+
+function parseOpenTags(open: string): Array<{ name: string; attrs: Record<string, string> }> {
+  const tags: Array<{ name: string; attrs: Record<string, string> }> = [];
+  let rest = open;
+  while (rest.startsWith("<")) {
+    const parsed = parseOpenTag(rest);
+    const tag = readOpenTag(rest);
+    if (!parsed || !tag) break;
+    tags.push(parsed);
+    rest = rest.slice(tag.raw.length);
+  }
+  return tags;
+}
+
+function parseOpenTag(open: string): { name: string; attrs: Record<string, string> } | null {
+  const tag = readOpenTag(open);
+  if (!tag || tag.closing) return null;
+  const attrs: Record<string, string> = {};
+  const body = tag.raw.slice(tag.name.length + 1, -1);
+  for (const match of body.matchAll(/([^\s=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g)) {
+    const key = match[1] ?? "";
+    if (!key || key === "/") continue;
+    attrs[key] = match[2] ?? match[3] ?? match[4] ?? "";
+  }
+  return { name: tag.name, attrs };
+}

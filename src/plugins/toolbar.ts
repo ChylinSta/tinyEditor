@@ -35,6 +35,13 @@ export const toolbarPlugin: Plugin = {
       });
     });
 
+    function htmlMarkActive(editor: NonNullable<ReturnType<typeof markdown>>["editor"], names: string[]): boolean {
+      if (!editor) return false;
+      const mark = editor.getAttributes("inlineHtml");
+      const open = String(mark.open ?? "");
+      return names.some((name) => new RegExp(`^<${name}\\b`, "i").test(open));
+    }
+
     function runFormat(kind: string) {
       if (workspace.view === "source") return;
       if (workspace.format === "html") {
@@ -45,8 +52,14 @@ export const toolbarPlugin: Plugin = {
       if (!editor) return;
       const chain = editor.chain().focus();
       if (kind === "h1") chain.toggleHeading({ level: 1 }).run();
-      if (kind === "bold") chain.toggleBold().run();
-      if (kind === "italic") chain.toggleItalic().run();
+      if (kind === "bold") {
+        if (htmlMarkActive(editor, ["b", "strong"])) editor.chain().focus().unsetMark("inlineHtml").run();
+        else chain.toggleBold().run();
+      }
+      if (kind === "italic") {
+        if (htmlMarkActive(editor, ["i", "em"])) editor.chain().focus().unsetMark("inlineHtml").run();
+        else chain.toggleItalic().run();
+      }
       if (kind === "strike") chain.toggleStrike().run();
       if (kind === "code") chain.toggleCode().run();
       if (kind === "quote") chain.toggleBlockquote().run();

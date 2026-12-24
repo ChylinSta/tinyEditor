@@ -172,9 +172,7 @@ function markdownIndexForVisible(markdown: string, visibleIndex: number, skipLea
       continue;
     }
     if (markdown[index] === "<") {
-      const close = markdown.indexOf(">", index);
-      if (close === -1) break;
-      index = close + 1;
+      index = skipMarkup(markdown, index);
       continue;
     }
     visible += 1;
@@ -182,17 +180,29 @@ function markdownIndexForVisible(markdown: string, visibleIndex: number, skipLea
   }
   if (skipLeadingTags) {
     while (index < markdown.length && markdown[index] === "<" && markdown[index + 1] !== "/") {
-      if (markdown.startsWith("<!--", index)) {
-        const close = markdown.indexOf("-->", index + 4);
-        index = close === -1 ? markdown.length : close + 3;
-        continue;
-      }
-      const close = markdown.indexOf(">", index);
-      if (close === -1) break;
-      index = close + 1;
+      index = skipMarkup(markdown, index);
     }
   }
   return index;
+}
+
+function skipMarkup(markdown: string, index: number): number {
+  if (markdown.startsWith("<!--", index)) {
+    const close = markdown.indexOf("-->", index + 4);
+    return close === -1 ? markdown.length : close + 3;
+  }
+  if (markdown[index] !== "<") return index;
+  let quote = "";
+  let cursor = index + 1;
+  while (cursor < markdown.length) {
+    const char = markdown[cursor] ?? "";
+    if (quote) {
+      if (char === quote) quote = "";
+    } else if (char === '"' || char === "'") quote = char;
+    else if (char === ">") return cursor + 1;
+    cursor += 1;
+  }
+  return markdown.length;
 }
 
 function visibleText(block: string): string {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { serializePreservedMarkdown, stampMarkdownBlocks } from "../src/markdown-block-meta";
 import { createMarkdownEditor } from "../src/markdown-editor";
 import { preserveMarkdown } from "../src/markdown-preserve";
+import { applyRenderedText, canRenderHtml, sanitizeHtml } from "../src/raw-html-block";
 
 describe("markdown preserve", () => {
   it("keeps original tables and inline HTML when only another block changed", () => {
@@ -191,7 +192,9 @@ function replaceText(editor: ReturnType<typeof createMarkdownEditor>, search: st
     if (index !== -1) from = pos + index;
   });
   if (from !== -1) {
-    editor.view.dispatch(editor.state.tr.insertText(replacement, from, from + search.length));
+    const marks = editor.state.doc.nodeAt(from)?.marks ?? editor.state.doc.resolve(from).marks();
+    if (!replacement) editor.view.dispatch(editor.state.tr.delete(from, from + search.length));
+    else editor.view.dispatch(editor.state.tr.replaceWith(from, from + search.length, editor.schema.text(replacement, marks)));
     return;
   }
   const text = editor.state.doc.textBetween(0, editor.state.doc.content.size, "", "");
@@ -495,6 +498,38 @@ Hello <span class="x">world</span>
     expect(link).toContain("EXTRA");
     expect(link).not.toContain("[WORLD");
     expect(visibleOf(link)).toContain("Hello WORLD EXTRA");
+  });
+
+  it("keeps attributed links, nested HTML, SVG, and blank-line HTML blocks intact", () => {
+    const link = editMarkdown('Hello <a href="https://x.test?q=a&b=c" title="a>b">world</a>\n', (editor) => {
+      replaceText(editor, "world", "WORLD");
+    });
+    expect(link).toContain('title="a>b"');
+    expect(link).toContain(">WORLD</a>");
+    expect(link).not.toContain("&gt;");
+
+    const nested = editMarkdown('Hello <span class="x"><b>world</b></span> extra\n', (editor) => {
+      replaceText(editor, "world", "WORLD");
+    });
+    expect(nested).toContain('<span class="x"><b>WORLD</b></span>');
+
+    expect(applyRenderedText('<div title="hello">hello</div>', "hallo")).toBe('<div title="hello">hallo</div>');
+    expect(sanitizeHtml('<iframe srcdoc="x"></iframe><object data="x"></object><embed src="x"><form></form>')).toBe("");
+    expect(canRenderHtml("<script>alert(1)</script>")).toBe(false);
+    expect(canRenderHtml('<svg onload="alert(1)"><script>alert(1)</script></svg>')).toBe(false);
+
+    const svg = editMarkdown('<svg onload="alert(1)"><script>alert(1)</script></svg>\n\n后一段\n', (editor) => {
+      replaceText(editor, "后一段", "后一段改");
+    });
+    expect(svg).toContain("<script>alert(1)</script>");
+    expect(svg).toContain("后一段改");
+
+    const blank = editMarkdown("<div>\nhello\n\nworld\n</div>\n\n后一段\n", (editor) => {
+      replaceText(editor, "后一段", "后一段改");
+    });
+    expect(blank).toContain("<div>\nhello\n\nworld\n</div>");
+    expect(blank).toContain("后一段改");
+    expect(blank).not.toContain("world\n\n</div>");
   });
 
   it("never drops the visible text the user typed", () => {
