@@ -29,6 +29,7 @@ const api = {
   },
   setTitle: (title) => ipcRenderer.invoke("window:title", title),
   setDirty: (dirty) => ipcRenderer.invoke("window:dirty", Boolean(dirty)),
+  finishCloseSave: (ok) => ipcRenderer.invoke("window:closeSave", Boolean(ok)),
   pendingFile: () => ipcRenderer.invoke("app:pendingFile"),
   readRecovery: () => ipcRenderer.invoke("recovery:read"),
   writeRecovery: (payload) => ipcRenderer.invoke("recovery:write", payload),

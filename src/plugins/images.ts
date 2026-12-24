@@ -69,6 +69,9 @@ export const imagesPlugin: Plugin = {
     ctx.on("document/open", () => {
       void resolveLocalImages();
     });
+    ctx.on("view/change", () => {
+      void resolveLocalImages();
+    });
     ctx.on("document/before-serialize", () => {
       restoreLocalImages();
     });

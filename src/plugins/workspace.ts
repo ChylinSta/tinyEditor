@@ -96,6 +96,7 @@ export const workspacePlugin: Plugin = {
           refreshChrome();
           ui.toast(`保存失败：${error instanceof Error ? error.message : "无法写入文件"}`);
           await persistRecovery(content);
+          await host.finishCloseSave?.(false);
           return;
         }
         pristine = content;
@@ -103,12 +104,16 @@ export const workspacePlugin: Plugin = {
         refreshChrome();
         ui.toast("已保存");
         await host.clearRecovery?.();
+        await host.finishCloseSave?.(true);
         ctx.emit("document/save", workspace.filePath);
       },
       async saveAs() {
         const content = workspace.dirty ? await collectContent() : pristine;
         const path = await host.saveDialog(workspace.fileName);
-        if (!path) return;
+        if (!path) {
+          await host.finishCloseSave?.(false);
+          return;
+        }
         try {
           await host.writeFile(path, content);
         } catch (error) {
@@ -116,6 +121,7 @@ export const workspacePlugin: Plugin = {
           refreshChrome();
           ui.toast(`保存失败：${error instanceof Error ? error.message : "无法写入文件"}`);
           await persistRecovery(content);
+          await host.finishCloseSave?.(false);
           return;
         }
         workspace.filePath = path;
@@ -127,6 +133,7 @@ export const workspacePlugin: Plugin = {
         refreshChrome();
         ui.toast("已保存");
         await host.clearRecovery?.();
+        await host.finishCloseSave?.(true);
       },
       async setView(view: ViewMode) {
         if (view === workspace.view) return;

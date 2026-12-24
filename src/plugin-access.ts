@@ -1,27 +1,13 @@
 import type { DesktopHost } from "./host";
 import type { Context, Plugin } from "./kernel";
 
-const BLOCKED_HOST_METHODS = new Set([
-  "readFile",
-  "writeFile",
-  "readBinary",
-  "writeAsset",
-  "openPath",
-  "openDialog",
-  "saveDialog",
-  "addRecent",
-  "writeUserConfig",
-  "installPluginFromFolder",
-  "installPluginFromPackage",
-  "installCatalogPlugin",
-  "uninstallPlugin",
-  "pendingFile",
-]);
+const ALLOWED_HOST_METHODS = new Set(["isDesktop", "setTitle"]);
 
 export function createLimitedHost(host: DesktopHost): DesktopHost {
   return new Proxy(host, {
     get(target, property, receiver) {
-      if (typeof property === "string" && BLOCKED_HOST_METHODS.has(property)) {
+      if (property === "isDesktop") return target.isDesktop;
+      if (typeof property === "string" && !ALLOWED_HOST_METHODS.has(property)) {
         return async () => {
           throw new Error(`用户插件不能调用 ${property}`);
         };
@@ -33,16 +19,26 @@ export function createLimitedHost(host: DesktopHost): DesktopHost {
 }
 
 export function restrictUserContext(ctx: Context): Context {
+  const wrap = (value: unknown, name?: string) => {
+    if (name === "host" && value) return createLimitedHost(value as DesktopHost);
+    return value;
+  };
+
   return new Proxy(ctx, {
-    get(target, property, receiver) {
-      if (property === "get" || property === "tryGet") {
-        return (name: string) => {
-          const value = property === "get" ? target.get(name) : target.tryGet(name);
-          if (name === "host" && value) return createLimitedHost(value as DesktopHost);
-          return value;
+    get(target, property) {
+      if (property === "services") return undefined;
+      if (property === "get") {
+        return (name: string) => wrap(target.get(name), name);
+      }
+      if (property === "tryGet") {
+        return (name: string) => wrap(target.tryGet(name), name);
+      }
+      if (property === "plugin" || property === "unload" || property === "dispose" || property === "listPlugins") {
+        return async () => {
+          throw new Error("用户插件不能管理其他插件");
         };
       }
-      const value = Reflect.get(target, property, receiver);
+      const value = Reflect.get(target, property, target);
       return typeof value === "function" ? value.bind(target) : value;
     },
   });

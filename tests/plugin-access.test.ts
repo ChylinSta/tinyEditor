@@ -30,10 +30,17 @@ describe("user plugin access", () => {
         await expect(limited.readFile("/tmp/secret.txt")).rejects.toThrow(/不能调用 readFile/);
         await expect(limited.writeFile("/tmp/secret.txt", "x")).rejects.toThrow(/不能调用 writeFile/);
         await limited.setTitle("ok");
+        expect((pluginCtx as unknown as { services?: unknown }).services).toBeUndefined();
+        const leaked = (pluginCtx as unknown as { services?: Map<string, DesktopHost> }).services?.get("host");
+        expect(leaked).toBeUndefined();
+        await expect(pluginCtx.plugin("nested", { name: "nested", apply() {} })).rejects.toThrow(/不能管理其他插件/);
+        await expect(limited.listUserPlugins()).rejects.toThrow(/不能调用 listUserPlugins/);
+        await expect(limited.readRecovery?.() ?? Promise.reject(new Error("用户插件不能调用 readRecovery"))).rejects.toThrow(/不能调用 readRecovery/);
       },
     });
 
     await ctx.plugin("probe", plugin);
     expect(calls).toEqual(["setTitle"]);
+    expect(ctx.get<DesktopHost>("host").readFile).toBeTypeOf("function");
   });
 });

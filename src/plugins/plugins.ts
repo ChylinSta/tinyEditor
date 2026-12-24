@@ -20,7 +20,7 @@ export const pluginsPlugin: Plugin = {
       ui.overlay.innerHTML = `
         <div class="te-dialog te-plugin-manager">
           <h2>插件管理</h2>
-          <p class="te-muted">功能以插件形式安装。安装、卸载和启用都在本地完成，不访问网络。新安装的第三方插件默认禁用，确认来源后再启用。</p>
+          <p class="te-muted">功能以插件形式提供。安装、卸载和启用都在本地完成，不访问网络。新安装的第三方插件默认禁用，确认来源后再启用。</p>
           <div class="te-plugin-actions">
             <button id="te-install-folder">从文件夹安装</button>
             <button id="te-install-package">从插件包安装</button>

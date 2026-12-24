@@ -43,6 +43,7 @@ export interface DesktopHost {
   onMenuCommand?(listener: (command: string) => void): void;
   setTitle(title: string): Promise<void>;
   setDirty?(dirty: boolean): Promise<void>;
+  finishCloseSave?(ok: boolean): Promise<void>;
   pendingFile?(): Promise<string | null>;
   readRecovery?(): Promise<RecoveryDraft | null>;
   writeRecovery?(draft: RecoveryDraft): Promise<void>;

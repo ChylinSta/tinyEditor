@@ -67,20 +67,21 @@ export function preserveUnchangedBlocks(originalBody: string, editedBody: string
 
   const used = new Set<number>();
   return edited
-    .map((chunk) => {
+    .map((chunk, index) => {
       const normalized = normalizeMarkup(chunk);
-      const exact = original.findIndex((item, index) => !used.has(index) && normalizeMarkup(item) === normalized);
+      const exact = original.findIndex((item, itemIndex) => !used.has(itemIndex) && normalizeMarkup(item) === normalized);
       if (exact !== -1) {
         used.add(exact);
         return original[exact] ?? chunk;
       }
       const signature = blockSignature(chunk);
-      const similar = original.findIndex((item, index) => !used.has(index) && blockSignature(item) === signature);
+      const similar = original.findIndex((item, itemIndex) => !used.has(itemIndex) && blockSignature(item) === signature);
       if (similar !== -1) {
         used.add(similar);
         return original[similar] ?? chunk;
       }
-      return chunk;
+      const sameSlot = original.length === edited.length ? original[index] : undefined;
+      return sameSlot ? keepOuterWhitespace(sameSlot, chunk) : chunk;
     })
     .join("");
 }
@@ -120,7 +121,17 @@ function normalizeMarkup(value: string): string {
 function blockSignature(value: string): string {
   const tags = [...value.matchAll(/<\/?([a-zA-Z][\w:-]*)\b/g)].map((match) => match[1]?.toLowerCase() ?? "");
   const text = decodeMarkup(value.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
-  return `${tags.join("/")}|${text}`;
+  const attrs = [...value.matchAll(/\s([^\s=/>]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?/g)]
+    .map((match) => `${match[1]?.toLowerCase()}=${decodeMarkup(unquoteAttr(match[2] ?? ""))}`)
+    .sort()
+    .join("&");
+  return `${tags.join("/")}|${attrs}|${text}`;
+}
+
+function keepOuterWhitespace(original: string, edited: string): string {
+  const lead = original.match(/^\s*/)?.[0] ?? "";
+  const tail = original.match(/\s*$/)?.[0] ?? "";
+  return `${lead}${edited.trim()}${tail}`;
 }
 
 function decodeMarkup(value: string): string {

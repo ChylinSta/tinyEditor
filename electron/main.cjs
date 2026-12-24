@@ -23,6 +23,7 @@ let pendingOpenPath = process.argv.find((arg) => /\.(md|markdown|html|htm)$/i.te
 let fileAccess = null;
 let documentDirty = false;
 let allowClose = false;
+let closeAfterSave = false;
 
 function userRoot() {
   return path.join(app.getPath("userData"));
@@ -176,6 +177,7 @@ function createWindow() {
     });
     if (choice === 0) return;
     if (choice === 2) {
+      closeAfterSave = true;
       mainWindow.webContents.send("menu:command", "save");
       return;
     }
@@ -360,6 +362,14 @@ function registerIpc() {
   });
   handle("window:dirty", async (_event, dirty) => {
     documentDirty = Boolean(dirty);
+  });
+  handle("window:closeSave", async (_event, ok) => {
+    if (!closeAfterSave) return;
+    closeAfterSave = false;
+    if (!ok || !mainWindow) return;
+    allowClose = true;
+    documentDirty = false;
+    mainWindow.close();
   });
   handle("recovery:read", async () => {
     try {

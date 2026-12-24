@@ -55,6 +55,35 @@ describe("html preserve", () => {
     expect(preserved).not.toContain("<p>原文</p>");
   });
 
+  it("keeps attribute-only edits and still restores untouched blocks", () => {
+    const original = '\n  <p class="lead">说明</p>\n  <p><a href="old.html">链接</a></p>\n  <p><img src="a.png" alt="图"></p>\n';
+    const edited = '<p class="note">说明</p><p><a href="new.html">链接</a></p><p><img src="b.png" alt="图"></p>';
+    const preserved = preserveUnchangedBlocks(original, edited);
+    expect(preserved).toContain('class="note"');
+    expect(preserved).toContain('href="new.html"');
+    expect(preserved).toContain('src="b.png"');
+    expect(preserved).not.toContain('href="old.html"');
+    expect(preserved).not.toContain('src="a.png"');
+  });
+
+  it("does not restore deleted blocks or drop inserted blocks", () => {
+    const original = "<p>一</p><p>二</p><p>三</p>";
+    const edited = "<p>三</p><p>一</p><p>新</p>";
+    const preserved = preserveUnchangedBlocks(original, edited);
+    expect(preserved).toContain("<p>三</p>");
+    expect(preserved).toContain("<p>一</p>");
+    expect(preserved).toContain("<p>新</p>");
+    expect(preserved).not.toContain("<p>二</p>");
+    expect(preserved.indexOf("<p>三</p>")).toBeLessThan(preserved.indexOf("<p>一</p>"));
+  });
+
+  it("keeps duplicate unchanged blocks instead of collapsing them", () => {
+    const original = "\n  <p>重复</p>\n  <p>重复</p>\n";
+    const edited = "<p>重复</p><p>重复</p>";
+    const preserved = preserveUnchangedBlocks(original, edited);
+    expect(preserved.match(/<p>重复<\/p>/g)?.length).toBe(2);
+  });
+
   it("keeps an untouched code block when the browser escapes arrows", () => {
     const original = "<p>原文</p>\n<pre><code>graph TD; A-->B;</code></pre>";
     const edited = "<p>已编辑</p><pre><code>graph TD; A--&gt;B;</code></pre>";

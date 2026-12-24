@@ -25,7 +25,7 @@ interface Fiber {
 }
 
 export class Context {
-  readonly services = new Map<string, unknown>();
+  readonly #services = new Map<string, unknown>();
   private readonly listeners = new Map<string, Listener[]>();
   private readonly fibers = new Map<string, Fiber>();
   private current: Fiber | null = null;
@@ -35,21 +35,25 @@ export class Context {
     error: (...args: unknown[]) => console.error("[tinyEditor]", ...args),
   };
 
+  hasService(name: string): boolean {
+    return this.#services.has(name);
+  }
+
   get<T>(name: string): T {
-    if (!this.services.has(name)) {
+    if (!this.#services.has(name)) {
       throw new Error(`服务未就绪: ${name}`);
     }
-    return this.services.get(name) as T;
+    return this.#services.get(name) as T;
   }
 
   tryGet<T>(name: string): T | undefined {
-    return this.services.get(name) as T | undefined;
+    return this.#services.get(name) as T | undefined;
   }
 
   provide<T>(name: string, value: T): void {
-    this.services.set(name, value);
+    this.#services.set(name, value);
     this.effect(() => {
-      if (this.services.get(name) === value) this.services.delete(name);
+      if (this.#services.get(name) === value) this.#services.delete(name);
     });
   }
 
@@ -98,7 +102,7 @@ export class Context {
   async plugin(id: string, plugin: Plugin, config: Record<string, unknown> = {}): Promise<void> {
     if (this.fibers.has(id)) await this.unload(id);
     for (const dep of plugin.inject ?? []) {
-      if (!this.services.has(dep)) {
+      if (!this.#services.has(dep)) {
         throw new Error(`插件 ${plugin.name} 缺少依赖: ${dep}`);
       }
     }
@@ -151,7 +155,7 @@ export async function loadPluginTree(
   }
 
   while (pending.length) {
-    const index = pending.findIndex(({ plugin }) => (plugin.inject ?? []).every((dep) => ctx.services.has(dep)));
+    const index = pending.findIndex(({ plugin }) => (plugin.inject ?? []).every((dep) => ctx.hasService(dep)));
     if (index === -1) {
       const leftover = pending.map(({ entry }) => entry.id).join(", ");
       throw new Error(`无法解析插件依赖: ${leftover}`);
