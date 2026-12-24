@@ -89,4 +89,88 @@ Hello world
     expect(list).toContain("* 一项改");
     expect(list).toContain("* 二项");
   });
+
+  it("keeps block comments and nearby paragraphs", () => {
+    const original = "# 标题\n\n<!-- keep -->\n\nHello world\n";
+    const loaded = "# 标题\n\n&lt;!-- keep --&gt;\n\nHello world\n";
+    const edited = "# 标题改\n\n&lt;!-- keep --&gt;\n\nHello world\n";
+    const preserved = preserveMarkdown(original, edited, loaded);
+    expect(preserved).toContain("# 标题改");
+    expect(preserved).toContain("<!-- keep -->");
+    expect(preserved).toContain("Hello world");
+
+    const editedWorld = preserveMarkdown("Hello world\n\n<!-- keep -->\n", "Hello WORLD\n\n&lt;!-- keep --&gt;\n", "Hello world\n\n&lt;!-- keep --&gt;\n");
+    expect(editedWorld).toContain("Hello WORLD");
+    expect(editedWorld).toContain("<!-- keep -->");
+  });
+
+  it("edits text beside inline comments without corrupting the comment", () => {
+    const preserved = preserveMarkdown(
+      "Hello <!-- keep --> world\n",
+      "Hello &lt;!-- keep --&gt; WORLD\n",
+      "Hello &lt;!-- keep --&gt; world\n",
+    );
+    expect(preserved).toContain("Hello <!-- keep --> WORLD");
+    expect(preserved).not.toContain("WORLDd");
+  });
+
+  it("does not leave broken tags after deleting or rewriting across a tag", () => {
+    const deleted = preserveMarkdown('Hello <span class="x">world</span>\n', "Hello\n", "Hello world\n");
+    expect(deleted).not.toContain("</span>");
+    expect(deleted).toContain("Hello");
+
+    const crossed = preserveMarkdown(
+      'Hello <span class="x">world</span> extra\n',
+      "Hello WORLD EXTRA\n",
+      "Hello world extra\n",
+    );
+    expect(crossed).not.toMatch(/<span class="x">WORLD EXTRA\s*$/);
+    expect(isBalanced(crossed)).toBe(true);
+  });
+
+  it("does not restore Markdown formatting the user removed beside inline HTML", () => {
+    const preserved = preserveMarkdown(
+      'Hello **bold** and <span class="x">world</span>\n',
+      "Hello bold and world\n",
+      "Hello **bold** and world\n",
+    );
+    expect(preserved).toContain("Hello bold and");
+    expect(preserved).not.toContain("**bold**");
+    expect(preserved).toContain('<span class="x">world</span>');
+  });
+
+  it("keeps list type changes", () => {
+    expect(preserveMarkdown("1. 一项\n2. 二项\n", "- 一项\n- 二项\n", "1. 一项\n2. 二项\n")).toContain("- 一项");
+    expect(preserveMarkdown("* 一项\n* 二项\n", "1. 一项\n2. 二项\n", "- 一项\n- 二项\n")).toContain("1. 一项");
+  });
+
+  it("keeps comments inside edited code fences", () => {
+    const preserved = preserveMarkdown(
+      "```\nkeep\n<!-- in code -->\n```\n",
+      "```\nkept\n<!-- in code -->\n```\n",
+      "```\nkeep\n<!-- in code -->\n```\n",
+    );
+    expect(preserved).toContain("kept");
+    expect(preserved).toContain("<!-- in code -->");
+    expect(preserved).toContain("```");
+  });
+
+  it("uses the latest saved baseline when the user reverts an edit", () => {
+    const first = preserveMarkdown('Hello <span class="x">world</span>\n', "Hello WORLD\n", "Hello world\n");
+    expect(first).toContain("WORLD");
+    const second = preserveMarkdown(first, "Hello world\n", "Hello WORLD\n");
+    expect(second).toContain("Hello <span class=\"x\">world</span>");
+    expect(second).not.toContain("WORLD");
+  });
 });
+
+function isBalanced(block: string): boolean {
+  const stack: string[] = [];
+  for (const match of block.matchAll(/<\/?([a-zA-Z][\w:-]*)\b[^>]*>/g)) {
+    const name = match[1]?.toLowerCase() ?? "";
+    if (match[0].startsWith("</")) {
+      if (stack.pop() !== name) return false;
+    } else if (name !== "br") stack.push(name);
+  }
+  return stack.length === 0;
+}

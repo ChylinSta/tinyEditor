@@ -1,42 +1,49 @@
-export function hideMarkdownComments(source: string): string {
-  return source.replace(/<!--[\s\S]*?-->/g, "");
-}
-
 export function preserveMarkdown(original: string, edited: string, loaded = edited): string {
   const originalBlocks = splitMarkdownBlocks(original);
   const editedBlocks = splitMarkdownBlocks(edited);
   const loadedBlocks = splitMarkdownBlocks(loaded);
   if (!originalBlocks.length || !editedBlocks.length) return edited;
 
-  const used = new Set<number>();
-  const restored = editedBlocks.map((block, index) => {
-    const loadedSlot = loadedBlocks[index];
-    const originalSlot = originalBlocks[index];
-    if (
-      loadedSlot &&
-      originalSlot &&
-      loadedBlocks.length === originalBlocks.length &&
-      editedBlocks.length === originalBlocks.length &&
-      sameSerializedBlock(block, loadedSlot)
-    ) {
-      used.add(index);
-      return originalSlot;
-    }
-
-    const loadedMatch = loadedBlocks.findIndex(
-      (item, itemIndex) => !used.has(itemIndex) && sameSerializedBlock(block, item) && originalBlocks[itemIndex],
-    );
-    if (loadedMatch !== -1) {
-      used.add(loadedMatch);
-      return originalBlocks[loadedMatch] ?? block;
-    }
-
-    const baseline = originalSlot && originalBlocks.length === editedBlocks.length ? originalSlot : originalBlocks[index];
-    return baseline ? preserveEditedBlock(baseline, block) : block;
-  });
+  const restored =
+    editedBlocks.length === originalBlocks.length
+      ? editedBlocks.map((block, index) => {
+          const loadedSlot = loadedBlocks[index] ?? block;
+          const originalSlot = originalBlocks[index] ?? block;
+          if (sameSerializedBlock(block, loadedSlot)) return originalSlot;
+          return preserveEditedBlock(originalSlot, block);
+        })
+      : restoreWithCommentBlocks(originalBlocks, editedBlocks, loadedBlocks);
 
   const trailing = original.endsWith("\n") || edited.endsWith("\n") ? "\n" : "";
   return `${restored.join("\n\n")}${trailing}`;
+}
+
+function restoreWithCommentBlocks(originalBlocks: string[], editedBlocks: string[], loadedBlocks: string[]): string[] {
+  const restored: string[] = [];
+  let editedIndex = 0;
+  for (const original of originalBlocks) {
+    if (isCommentOnly(original)) {
+      restored.push(original);
+      continue;
+    }
+    const edited = editedBlocks[editedIndex];
+    const loaded = loadedBlocks[editedIndex] ?? edited;
+    editedIndex += 1;
+    if (!edited) {
+      restored.push(original);
+      continue;
+    }
+    restored.push(sameSerializedBlock(edited, loaded ?? edited) ? original : preserveEditedBlock(original, edited));
+  }
+  while (editedIndex < editedBlocks.length) {
+    restored.push(editedBlocks[editedIndex] ?? "");
+    editedIndex += 1;
+  }
+  return restored.filter(Boolean);
+}
+
+function isCommentOnly(block: string): boolean {
+  return /^<!--[\s\S]*-->$/.test(block.trim());
 }
 
 function sameSerializedBlock(left: string, right: string): boolean {
@@ -44,36 +51,40 @@ function sameSerializedBlock(left: string, right: string): boolean {
 }
 
 function preserveEditedBlock(original: string, edited: string): string {
-  let next = edited;
-  if (blockKind(original) === "list" && blockKind(edited) === "list") {
+  let next = decodeCommentEntities(edited);
+  if (blockKind(original) === "list" && blockKind(next) === "list" && listKind(original) === listKind(next)) {
     next = restoreListMarkers(original, next);
   }
-  if (/<br\s*\/?>/i.test(original)) {
-    next = restoreBreakTags(original, next);
+  if (/<br\s*\/?>/i.test(original) && !/<br\s*\/?>/i.test(next)) {
+    next = next.replace(/ {2}\n/g, "<br>");
   }
   if (/<[a-zA-Z!/?]/.test(original)) {
-    next = reapplyInlineHtml(original, next);
+    const restored = reapplyInlineHtml(original, next);
+    if (isWellFormedInline(restored)) next = restored;
   }
   return next;
+}
+
+function listKind(block: string): "ordered" | "bullet" | "mixed" {
+  const markers = [...block.matchAll(/^\s*([-*+]|\d+\.)\s+/gm)].map((match) => match[1] ?? "");
+  const ordered = markers.some((marker) => /^\d+\.$/.test(marker));
+  const bullet = markers.some((marker) => /^[-*+]$/.test(marker));
+  if (ordered && bullet) return "mixed";
+  return ordered ? "ordered" : "bullet";
 }
 
 function restoreListMarkers(original: string, edited: string): string {
   const originalMarkers = [...original.matchAll(/^(\s*)([-*+]|\d+\.)(\s+)/gm)].map((match) => match[2] ?? "-");
   let index = 0;
-  return edited.replace(/^(\s*)([-*+]|\d+\.)(\s+)/gm, (_all, indent: string, _marker: string, space: string) => {
-    const marker = originalMarkers[index] ?? originalMarkers[originalMarkers.length - 1] ?? "-";
+  return edited.replace(/^(\s*)([-*+]|\d+\.)(\s+)/gm, (_all, indent: string, marker: string, space: string) => {
+    const originalMarker = originalMarkers[index] ?? originalMarkers[originalMarkers.length - 1] ?? marker;
     index += 1;
-    return `${indent}${marker}${space}`;
+    const nextMarker = /^\d+\.$/.test(marker) || /^\d+\.$/.test(originalMarker) ? marker : originalMarker;
+    return `${indent}${nextMarker}${space}`;
   });
 }
 
-function restoreBreakTags(original: string, edited: string): string {
-  if (!/<br\s*\/?>/i.test(original)) return edited;
-  return edited.replace(/ {2}\n/g, "<br>");
-}
-
 function reapplyInlineHtml(original: string, edited: string): string {
-  if (/<[a-zA-Z!/?]/.test(edited) && !/&lt;/.test(edited)) return edited;
   const originalVisible = visibleText(original);
   const editedVisible = visibleText(edited);
   if (originalVisible === editedVisible) return original;
@@ -101,32 +112,35 @@ function applyVisibleEdit(original: string, originalVisible: string, editedVisib
   const start = markdownIndexForVisible(original, prefix, true);
   const end = markdownIndexForVisible(original, originalVisible.length - suffix, false);
   if (start < 0 || end < start) return original;
-  return `${original.slice(0, start)}${editedVisible.slice(prefix, editedVisible.length - suffix)}${original.slice(end)}`;
+  const next = `${original.slice(0, start)}${editedVisible.slice(prefix, editedVisible.length - suffix)}${original.slice(end)}`;
+  return isWellFormedInline(next) ? next : editedVisible;
 }
 
 function markdownIndexForVisible(markdown: string, visibleIndex: number, skipLeadingTags: boolean): number {
   let visible = 0;
   let index = 0;
   while (index < markdown.length && visible < visibleIndex) {
+    if (markdown.startsWith("<!--", index)) {
+      const close = markdown.indexOf("-->", index + 4);
+      index = close === -1 ? markdown.length : close + 3;
+      continue;
+    }
     if (markdown[index] === "<") {
       const close = markdown.indexOf(">", index);
       if (close === -1) break;
       index = close + 1;
       continue;
     }
-    if (markdown[index] === "&") {
-      const semi = markdown.indexOf(";", index);
-      if (semi !== -1 && semi - index < 10) {
-        visible += 1;
-        index = semi + 1;
-        continue;
-      }
-    }
     visible += 1;
     index += 1;
   }
   if (skipLeadingTags) {
-    while (markdown[index] === "<") {
+    while (index < markdown.length && markdown[index] === "<") {
+      if (markdown.startsWith("<!--", index)) {
+        const close = markdown.indexOf("-->", index + 4);
+        index = close === -1 ? markdown.length : close + 3;
+        continue;
+      }
       const close = markdown.indexOf(">", index);
       if (close === -1) break;
       index = close + 1;
@@ -136,15 +150,29 @@ function markdownIndexForVisible(markdown: string, visibleIndex: number, skipLea
 }
 
 function visibleText(block: string): string {
-  return block
+  return decodeCommentEntities(block)
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<[^>]+>/g, "")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&")
-    .replace(/[*_`~]/g, "")
-    .replace(/\s+/g, " ")
     .trim();
+}
+
+function decodeCommentEntities(block: string): string {
+  return block.replace(/&lt;!--([\s\S]*?)--&gt;/g, "<!--$1-->");
+}
+
+function isWellFormedInline(block: string): boolean {
+  const tags = [...block.matchAll(/<\/?([a-zA-Z][\w:-]*)\b[^>]*>/g)];
+  const stack: string[] = [];
+  for (const match of tags) {
+    const raw = match[0];
+    const name = match[1]?.toLowerCase() ?? "";
+    if (raw.startsWith("</")) {
+      if (stack.pop() !== name) return false;
+    } else if (!/\/>$/.test(raw) && name !== "br" && name !== "img") {
+      stack.push(name);
+    }
+  }
+  return stack.length === 0;
 }
 
 function normalizeSerializerNoise(block: string): string {
@@ -162,7 +190,7 @@ function normalizeSerializerNoise(block: string): string {
       .trim();
   }
   if (kind === "fence") return block.replace(/\s+$/, "");
-  return block.replace(/[ \t]+$/gm, "").trim();
+  return decodeCommentEntities(block).replace(/[ \t]+$/gm, "").trim();
 }
 
 export function splitMarkdownBlocks(source: string): string[] {

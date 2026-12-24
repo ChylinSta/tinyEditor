@@ -6,7 +6,7 @@ import type { CommandService, HtmlService, MarkdownService, UiService, Workspace
 import type { DocFormat, ViewMode } from "../types";
 import { WELCOME_MARKDOWN } from "../welcome";
 import { countWords } from "../export";
-import { hideMarkdownComments, preserveMarkdown } from "../markdown-preserve";
+import { preserveMarkdown } from "../markdown-preserve";
 import { marked } from "marked";
 
 export const workspacePlugin: Plugin = {
@@ -114,6 +114,7 @@ export const workspacePlugin: Plugin = {
         }
         pristine = content;
         baseline = content;
+        loadedSerialized = markdown()?.getMarkdown() ?? content;
         workspace.dirty = false;
         refreshChrome();
         ui.toast("已保存");
@@ -143,6 +144,7 @@ export const workspacePlugin: Plugin = {
         workspace.format = detectFormat(workspace.fileName) ?? workspace.format;
         pristine = content;
         baseline = content;
+        loadedSerialized = markdown()?.getMarkdown() ?? content;
         workspace.dirty = false;
         await host.addRecent(path);
         refreshChrome();
@@ -212,7 +214,7 @@ export const workspacePlugin: Plugin = {
         void html()?.editor?.whenReady().then(() => refreshChrome());
       } else {
         html()?.unmount();
-        markdown()?.mount(hideMarkdownComments(content));
+        markdown()?.mount(content);
         loadedSerialized = markdown()?.getMarkdown() ?? content;
       }
     }
