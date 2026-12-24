@@ -43,7 +43,8 @@ export const RawHtmlBlock = Node.create({
         const view = document.createElement("div");
         view.className = "te-html-render";
         view.innerHTML = sanitizeHtml(raw);
-        view.contentEditable = canMapRenderedHtml(raw, view) ? "true" : "false";
+        ensureEditableCaret(view);
+        view.contentEditable = "true";
         dom.appendChild(view);
       };
       paint(String(node.attrs.raw ?? ""), Boolean(node.attrs.source));
@@ -56,19 +57,29 @@ export const RawHtmlBlock = Node.create({
         const source = Boolean(current.attrs.source) || !canRenderHtml(currentRaw) || !hasVisibleHtml(currentRaw);
         const rendered = dom.querySelector(".te-html-render");
         const raw = String(current.attrs.raw ?? "");
+        const caret = htmlCaretOffset(dom);
         const next = source ? (dom.textContent ?? "") : rendered ? applyRenderedHtml(raw, rendered) : raw;
         if (next === null) {
           const fallback = rendered ? fallbackRenderedHtml(raw, rendered) : null;
           if (fallback !== null) {
             editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, raw: fallback }));
+            restoreHtmlFocus(dom, caret);
             return;
           }
           editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, source: true }));
+          restoreHtmlFocus(dom, caret);
           return;
         }
         if (next === current.attrs.raw) return;
         editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, raw: next }));
+        restoreHtmlFocus(dom, caret);
       };
+      dom.addEventListener("mousedown", (event) => {
+        const view = dom.querySelector<HTMLElement>(".te-html-render, .te-raw-html");
+        if (!view || !(event.target instanceof Element) || view.contains(event.target)) return;
+        event.preventDefault();
+        restoreHtmlFocus(dom, htmlCaretOffset(dom));
+      });
       dom.addEventListener("input", commit);
       dom.addEventListener("keyup", commit);
       dom.addEventListener("keydown", (event) => {
@@ -93,7 +104,10 @@ export const RawHtmlBlock = Node.create({
         ignoreMutation: () => true,
         update(updated) {
           if (updated.type.name !== "rawHtmlBlock") return false;
+          const caret = htmlCaretOffset(dom);
+          const hadFocus = caret !== null || dom.contains(document.activeElement);
           paint(String(updated.attrs.raw ?? ""), Boolean(updated.attrs.source));
+          if (hadFocus) restoreHtmlFocus(dom, caret);
           return true;
         },
       };
@@ -173,8 +187,11 @@ export function applyRenderedHtml(raw: string, rendered: ParentNode): string | n
   const expected = htmlTextNodes(expectedRoot);
   const aligned = alignRenderedTexts(expectedRoot.content, rendered);
   const actual = aligned && aligned.length === expected.length ? aligned : alignTextsInOrder(expected, visibleRenderedTexts(rendered));
+  if (!expected.length) {
+    const typed = visibleRenderedTexts(rendered).join("");
+    return typed ? insertTextIntoEmptyHtml(raw, typed) : raw;
+  }
   if (!actual || expected.length !== actual.length) return null;
-  if (!expected.length) return actual.length ? null : raw;
   if (expected.every((text, index) => text === actual[index])) return raw;
   return replaceRawTextNodes(raw, expected, actual);
 }
@@ -364,6 +381,66 @@ function skipRawTag(raw: string, index: number): number {
   return raw.length;
 }
 
+function ensureEditableCaret(view: HTMLElement): void {
+  if ((view.textContent ?? "").trim() || view.querySelector("br, img, hr")) return;
+  const host = (view.querySelector("div, p") as HTMLElement | null) ?? view;
+  const br = document.createElement("br");
+  br.setAttribute("data-te-caret", "true");
+  host.appendChild(br);
+}
+
+function htmlCaretOffset(dom: HTMLElement): number | null {
+  const view = dom.querySelector<HTMLElement>(".te-html-render, .te-raw-html");
+  const selection = window.getSelection();
+  if (!view || !selection || !selection.rangeCount || !view.contains(selection.anchorNode)) return null;
+  const range = selection.getRangeAt(0);
+  const prefix = range.cloneRange();
+  prefix.selectNodeContents(view);
+  prefix.setEnd(range.startContainer, range.startOffset);
+  return prefix.toString().length;
+}
+
+function restoreHtmlFocus(dom: HTMLElement, offset: number | null = null): void {
+  const view = dom.querySelector<HTMLElement>(".te-html-render, .te-raw-html");
+  if (!view) return;
+  view.focus();
+  const selection = window.getSelection();
+  if (!selection) return;
+  const range = document.createRange();
+  if (offset === null) {
+    range.selectNodeContents(view);
+    range.collapse(false);
+  } else {
+    placeCaretAtOffset(view, range, offset);
+  }
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+function placeCaretAtOffset(view: HTMLElement, range: Range, offset: number): void {
+  const walker = document.createTreeWalker(view, NodeFilter.SHOW_TEXT);
+  let remaining = offset;
+  let node = walker.nextNode();
+  while (node) {
+    const length = node.textContent?.length ?? 0;
+    if (remaining <= length) {
+      range.setStart(node, remaining);
+      range.collapse(true);
+      return;
+    }
+    remaining -= length;
+    node = walker.nextNode();
+  }
+  range.selectNodeContents(view);
+  range.collapse(false);
+}
+
+function insertTextIntoEmptyHtml(raw: string, text: string): string {
+  const close = raw.match(/<\/[A-Za-z][\w:-]*>\s*$/);
+  if (!close || close.index === undefined) return `${raw}${escapeHtml(text)}`;
+  return `${raw.slice(0, close.index)}${escapeHtml(text)}${raw.slice(close.index)}`;
+}
+
 function visibleRenderedTexts(root: ParentNode): string[] {
   return htmlTextNodes(root).filter((text) => text.replace(/\u00a0/g, " ").trim());
 }
@@ -442,7 +519,10 @@ function isEmptyElement(node: ChildNode): boolean {
 }
 
 function significantChildren(root: ParentNode): ChildNode[] {
-  return [...root.childNodes].filter((node) => node.nodeType === 1 || node.nodeType === 3);
+  return [...root.childNodes].filter((node) => {
+    if (node.nodeType === 1 && (node as Element).getAttribute("data-te-caret") === "true") return false;
+    return node.nodeType === 1 || node.nodeType === 3;
+  });
 }
 
 function rewriteTextChunk(chunk: string, expected: string, actual: string): string {

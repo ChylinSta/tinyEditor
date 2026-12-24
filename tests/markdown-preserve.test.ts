@@ -217,6 +217,40 @@ function replaceAcross(editor: ReturnType<typeof createMarkdownEditor>, search: 
   editor.view.dispatch(editor.state.tr.insertText(replacement, from, to));
 }
 
+function typeAcross(editor: ReturnType<typeof createMarkdownEditor>, search: string, replacement: string): void {
+  const text = editor.state.doc.textBetween(0, editor.state.doc.content.size, "", "");
+  const index = text.indexOf(search);
+  let seen = 0;
+  let from = -1;
+  let to = -1;
+  editor.state.doc.descendants((node, pos) => {
+    if (!node.isText || !node.text || to !== -1) return;
+    const start = seen;
+    seen += node.text.length;
+    if (from === -1 && index < seen) from = pos + (index - start);
+    if (from !== -1 && index + search.length <= seen) to = pos + (index + search.length - start);
+  });
+  editor.commands.setTextSelection({ from, to });
+  const chars = [...replacement];
+  editor.view.dispatch(editor.state.tr.insertText(chars[0] ?? "", from, to));
+  for (const char of chars.slice(1)) {
+    const cursor = editor.state.selection.from;
+    editor.view.dispatch(editor.state.tr.insertText(char, cursor, cursor));
+  }
+}
+
+function typeIntoEmptyHtml(source: string, text: string): string {
+  return editMarkdown(source, (editor) => {
+    const view = editor.view.dom.querySelector(".te-html-render");
+    if (!(view instanceof HTMLElement)) return;
+    const host = view.querySelector("div, p") ?? view;
+    host.querySelector("br[data-te-caret]")?.remove();
+    host.appendChild(document.createTextNode(text));
+    view.dispatchEvent(new KeyboardEvent("keyup", { key: "t", bubbles: true }));
+    view.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  });
+}
+
 function deleteHtmlByKey(source: string, key: "Backspace" | "Delete", selectAll: boolean, search = ""): string {
   return editMarkdown(source, (editor) => {
     const view = editor.view.dom.querySelector(".te-html-render");
@@ -401,7 +435,7 @@ Hello <span class="x">world</span>
     const saved = editMarkdown('Hello <span class="x">world</span> extra\n', (editor) => {
       replaceText(editor, "world extra", "WORLD EXTRA");
     });
-    expect(saved).toBe("Hello WORLD EXTRA\n");
+    expect(saved).toBe('Hello <span class="x">WORLD</span> EXTRA\n');
   });
 
   it("does not split a single-character paragraph that contains inline HTML", () => {
@@ -524,7 +558,7 @@ Hello <span class="x">world</span>
     const link = editMarkdown('Hello <a href="https://x.test">world</a> extra\n', (editor) => {
       replaceText(editor, "world extra", "WORLD EXTRA");
     });
-    expect(link).toBe("Hello WORLD EXTRA\n");
+    expect(link).toBe('Hello <a href="https://x.test">WORLD</a> EXTRA\n');
   });
 
   it("keeps attributed links, nested HTML, SVG, and blank-line HTML blocks intact", () => {
@@ -654,6 +688,28 @@ Hello <span class="x">world</span>
         replaceAcross(editor, "Hello world extra", "Hi WORLD more");
       }),
     ).toBe("Hi WORLD more\n");
+    expect(
+      editMarkdown('Hello <span class="x">world</span> extra\n', (editor) => {
+        typeAcross(editor, "world extra", "WORLD EXTRA");
+      }),
+    ).toBe('Hello <span class="x">WORLD</span> EXTRA\n');
+    expect(
+      editMarkdown("Hello <b>world</b> extra\n", (editor) => {
+        typeAcross(editor, "world extra", "WORLD EXTRA");
+      }),
+    ).toBe("Hello <b>WORLD</b> EXTRA\n");
+    expect(
+      editMarkdown('Hello <a href="https://x.test">world</a> extra\n', (editor) => {
+        typeAcross(editor, "world extra", "WORLD EXTRA");
+      }),
+    ).toBe('Hello <a href="https://x.test">WORLD</a> EXTRA\n');
+    expect(
+      editMarkdown('Hello <span class="x">world</span> extra\n', (editor) => {
+        typeAcross(editor, "orld extra", "ORLD EXTRA");
+      }),
+    ).toBe('Hello <span class="x">wORLD</span> EXTRA\n');
+    expect(editMarkdown("<div></div>\n\n后一段\n", () => {})).toBe("<div></div>\n\n后一段\n");
+    expect(typeIntoEmptyHtml("<div></div>\n\n后一段\n", "next")).toBe("<div>next</div>\n\n后一段\n");
 
     expect(
       editMarkdown("Hello a&nbsp;b\n", (editor) => {
@@ -723,11 +779,11 @@ Hello <span class="x">world</span>
   it("never drops the visible text the user typed", () => {
     const cases = [
       editMarkdown("# 标题\n\nHello world\n", (editor) => replaceText(editor, "Hello", "HelloX")),
-      editMarkdown('Hello <span class="x">world</span> extra\n', (editor) => replaceText(editor, "world extra", "WORLD EXTRA")),
+      editMarkdown('Hello <span class="x">world</span> extra\n', (editor) => typeAcross(editor, "world extra", "WORLD EXTRA")),
       editMarkdown("<div>\nhello\n\nworld\n</div>\n\n后一段\n", (editor) => replaceText(editor, "后一段", "后一段改")),
     ];
     expect(cases[0]).toBe("# 标题\n\nHelloX world\n");
-    expect(cases[1]).toBe("Hello WORLD EXTRA\n");
+    expect(cases[1]).toBe('Hello <span class="x">WORLD</span> EXTRA\n');
     expect(cases[2]).toBe("<div>\nhello\n\nworld\n</div>\n\n后一段改\n");
   });
 

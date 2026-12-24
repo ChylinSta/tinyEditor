@@ -70,8 +70,10 @@ button:hover { border-color: var(--accent); }
 .te-prose pre { background: var(--code); padding: 12px 14px; border-radius: 8px; overflow: auto; }
 .te-prose pre.te-raw-html { white-space: pre-wrap; color: var(--muted); outline: none; }
 .te-prose .te-html-source-label { color: var(--muted); font-size: 0.85em; margin-bottom: 0.25em; }
-.te-prose .te-html-block { margin: 0.6em 0; }
-.te-prose .te-html-render { outline: none; }
+.te-prose .te-html-block { margin: 0.6em 0; min-height: 1.6em; }
+.te-prose .te-html-render { outline: none; min-height: 1.6em; }
+.te-prose .te-html-render div:empty,
+.te-prose .te-html-render p:empty { min-height: 1.4em; }
 .te-prose span[data-inline-html] { }
 .te-prose pre code { background: none; padding: 0; }
 .te-prose table { border-collapse: collapse; width: 100%; }

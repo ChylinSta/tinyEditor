@@ -1,5 +1,14 @@
 import { Mark } from "@tiptap/core";
-import { Plugin } from "@tiptap/pm/state";
+import type { Mark as ProseMirrorMark } from "@tiptap/pm/model";
+import { Plugin, PluginKey } from "@tiptap/pm/state";
+
+type PendingRewrite = {
+  from: number;
+  oldText: string;
+  marks: Array<{ prefix: number; suffix: number; mark: ProseMirrorMark }>;
+};
+
+const rewriteKey = new PluginKey<PendingRewrite | null>("inlineHtmlRewrite");
 
 export const InlineHtmlMark = Mark.create({
   name: "inlineHtml",
@@ -8,49 +17,48 @@ export const InlineHtmlMark = Mark.create({
   addProseMirrorPlugins() {
     return [
       new Plugin({
+        key: rewriteKey,
+        state: {
+          init: () => null,
+          apply(tr, value: PendingRewrite | null) {
+            const meta = tr.getMeta(rewriteKey) as PendingRewrite | null | undefined;
+            if (meta !== undefined) return meta;
+            if (!value) return null;
+            return { ...value, from: tr.mapping.map(value.from) };
+          },
+        },
         appendTransaction(transactions, oldState, newState) {
           if (!transactions.some((transaction) => transaction.docChanged)) return null;
           const markType = newState.schema.marks.inlineHtml;
           if (!markType) return null;
           const { from, to } = oldState.selection;
-          if (from === to) return null;
-          const inserted = Math.max(0, to - from + newState.doc.content.size - oldState.doc.content.size);
-          if (inserted <= 0) return null;
-          const markRanges = new Map<string, { from: number; to: number; mark: ReturnType<typeof markType.create> }>();
-          oldState.doc.descendants((node, pos) => {
-            if (!node.isText) return;
-            node.marks.forEach((mark) => {
-              if (mark.type !== markType) return;
-              const key = `${mark.attrs.open}|${mark.attrs.close}`;
-              const current = markRanges.get(key);
-              markRanges.set(key, {
-                from: current ? Math.min(current.from, pos) : pos,
-                to: current ? Math.max(current.to, pos + node.nodeSize) : pos + node.nodeSize,
-                mark,
-              });
-            });
-          });
+          let pending = rewriteKey.getState(oldState) ?? null;
+          if (from !== to) {
+            pending = collectCrossTagRewrite(oldState.doc, markType, from, to);
+          }
+          if (!pending) {
+            return rewriteKey.getState(newState) ? newState.tr.setMeta(rewriteKey, null) : null;
+          }
+          const cursor = newState.selection.from;
+          if (!newState.selection.empty || cursor < pending.from) {
+            return newState.tr.setMeta(rewriteKey, null);
+          }
+          const newText = newState.doc.textBetween(pending.from, cursor, "", "");
           let tr = newState.tr;
-          let changed = false;
-          markRanges.forEach((range) => {
-            if (range.to <= from || range.from >= to) return;
-            if (range.from <= from && range.to >= to) return;
-            const before = Math.max(0, range.from - from);
-            const after = Math.max(0, to - range.to);
-            const oldText = oldState.doc.textBetween(from, to, "", "");
-            const newText = newState.doc.textBetween(from, from + inserted, "", "");
-            const prefix = oldText.slice(0, before);
-            const suffix = after ? oldText.slice(oldText.length - after) : "";
-            const reliable = newText.startsWith(prefix) && newText.endsWith(suffix) && newText.length >= prefix.length + suffix.length;
-            tr = tr.removeMark(from, from + inserted, range.mark);
-            if (reliable) {
-              const start = from + prefix.length;
-              const end = from + newText.length - suffix.length;
-              if (start < end) tr = tr.addMark(start, end, range.mark);
+          let mappedAll = pending.marks.length > 0;
+          pending.marks.forEach((item) => {
+            const mapped = mapCrossTagRange(pending!.oldText, newText, item.prefix, item.suffix);
+            tr = tr.removeMark(pending!.from, cursor, item.mark);
+            if (!mapped) {
+              mappedAll = false;
+              return;
             }
-            changed = true;
+            const start = pending!.from + mapped.start;
+            const end = pending!.from + mapped.end;
+            if (start < end) tr = tr.addMark(start, end, item.mark);
           });
-          return changed ? tr : null;
+          tr = tr.setMeta(rewriteKey, mappedAll ? null : pending);
+          return tr;
         },
       }),
       new Plugin({
@@ -132,6 +140,55 @@ export const InlineHtmlMark = Mark.create({
     return `${open}${inner}${close}`;
   },
 });
+
+function collectCrossTagRewrite(
+  doc: import("@tiptap/pm/model").Node,
+  markType: import("@tiptap/pm/model").MarkType,
+  from: number,
+  to: number,
+): PendingRewrite | null {
+  const markRanges = new Map<string, { from: number; to: number; mark: ProseMirrorMark }>();
+  doc.descendants((node, pos) => {
+    if (!node.isText) return;
+    node.marks.forEach((mark) => {
+      if (mark.type !== markType) return;
+      const key = `${mark.attrs.open}|${mark.attrs.close}`;
+      const current = markRanges.get(key);
+      markRanges.set(key, {
+        from: current ? Math.min(current.from, pos) : pos,
+        to: current ? Math.max(current.to, pos + node.nodeSize) : pos + node.nodeSize,
+        mark,
+      });
+    });
+  });
+  const marks: PendingRewrite["marks"] = [];
+  markRanges.forEach((range) => {
+    if (range.to <= from || range.from >= to) return;
+    if (range.from <= from && range.to >= to) return;
+    marks.push({
+      prefix: Math.max(0, range.from - from),
+      suffix: Math.max(0, to - range.to),
+      mark: range.mark,
+    });
+  });
+  if (!marks.length) return null;
+  return { from, oldText: doc.textBetween(from, to, "", ""), marks };
+}
+
+function mapCrossTagRange(
+  oldText: string,
+  newText: string,
+  prefixLength: number,
+  suffixLength: number,
+): { start: number; end: number } | null {
+  const prefix = oldText.slice(0, prefixLength);
+  const suffix = suffixLength ? oldText.slice(oldText.length - suffixLength) : "";
+  if (newText.length < prefixLength + suffixLength) return null;
+  const samePrefix = newText.slice(0, prefixLength).toLowerCase() === prefix.toLowerCase();
+  const sameSuffix = !suffixLength || newText.slice(newText.length - suffixLength).toLowerCase() === suffix.toLowerCase();
+  if (!samePrefix || !sameSuffix) return null;
+  return { start: prefixLength, end: newText.length - suffixLength };
+}
 
 function reorderInlineHtmlMarks(state: { doc: import("@tiptap/pm/model").Node; tr: import("@tiptap/pm/state").Transaction; schema: import("@tiptap/pm/model").Schema }) {
   const markType = state.schema.marks.inlineHtml;
