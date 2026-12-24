@@ -36,10 +36,40 @@ export const toolbarPlugin: Plugin = {
     });
 
     function htmlMarkActive(editor: NonNullable<ReturnType<typeof markdown>>["editor"], names: string[]): boolean {
-      if (!editor) return false;
-      const mark = editor.getAttributes("inlineHtml");
-      const open = String(mark.open ?? "");
-      return names.some((name) => new RegExp(`^<${name}\\b`, "i").test(open));
+      return htmlMarksInSelection(editor, names).length > 0;
+    }
+
+    function htmlMarksInSelection(
+      editor: NonNullable<ReturnType<typeof markdown>>["editor"],
+      names: string[],
+    ): Array<{ open: string; close: string }> {
+      if (!editor) return [];
+      const found: Array<{ open: string; close: string }> = [];
+      const { from, to } = editor.state.selection;
+      editor.state.doc.nodesBetween(from, to, (node) => {
+        node.marks.forEach((mark) => {
+          if (mark.type.name !== "inlineHtml") return;
+          const open = String(mark.attrs.open ?? "");
+          if (names.some((name) => new RegExp(`<${name}\\b`, "i").test(open))) {
+            found.push({ open, close: String(mark.attrs.close ?? "") });
+          }
+        });
+      });
+      return found;
+    }
+
+    function unsetHtmlMarks(editor: NonNullable<ReturnType<typeof markdown>>["editor"], names: string[]): void {
+      if (!editor) return;
+      const marks = htmlMarksInSelection(editor, names);
+      const { from, to } = editor.state.selection;
+      let tr = editor.state.tr;
+      marks.forEach((attrs) => {
+        const type = editor.schema.marks.inlineHtml;
+        if (!type) return;
+        tr = tr.removeMark(from, to, type.create(attrs));
+      });
+      editor.view.dispatch(tr);
+      editor.commands.focus();
     }
 
     function runFormat(kind: string) {
@@ -53,11 +83,11 @@ export const toolbarPlugin: Plugin = {
       const chain = editor.chain().focus();
       if (kind === "h1") chain.toggleHeading({ level: 1 }).run();
       if (kind === "bold") {
-        if (htmlMarkActive(editor, ["b", "strong"])) editor.chain().focus().unsetMark("inlineHtml").run();
+        if (htmlMarkActive(editor, ["b", "strong"])) unsetHtmlMarks(editor, ["b", "strong"]);
         else chain.toggleBold().run();
       }
       if (kind === "italic") {
-        if (htmlMarkActive(editor, ["i", "em"])) editor.chain().focus().unsetMark("inlineHtml").run();
+        if (htmlMarkActive(editor, ["i", "em"])) unsetHtmlMarks(editor, ["i", "em"]);
         else chain.toggleItalic().run();
       }
       if (kind === "strike") chain.toggleStrike().run();

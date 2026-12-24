@@ -105,7 +105,8 @@ export function serializePreservedMarkdown(editor: Editor): string {
       parts.push(original);
       return;
     }
-    const preserved = original ? preserveEditedBlock(original, serialized) : decodeCommentEntities(serialized);
+    const restoreHtml = nodeHasInlineHtml(node) || /<[a-zA-Z!/?]/.test(serialized);
+    const preserved = original ? preserveEditedBlock(original, serialized, restoreHtml) : decodeCommentEntities(serialized);
     parts.push(restoreLiteralTags(node.textContent, preserved));
   });
   const body = parts.filter((part) => part.length > 0).join("\n\n");
@@ -138,9 +139,103 @@ function restoreLiteralTags(text: string, markdown: string): string {
 
 function serializeNode(editor: Editor, node: ProseMirrorNode): string {
   if (node.type.name === "rawHtmlBlock") return String(node.attrs.raw ?? "");
+  if (nodeHasInlineHtml(node)) return serializeInlineHtmlBlock(node).trim();
   const manager = editor.storage.markdown?.manager as
     | { renderNodeToMarkdown(node: unknown, parent?: unknown): string }
     | undefined;
   if (!manager) return node.textContent;
   return manager.renderNodeToMarkdown(node.toJSON(), { type: "doc" }).trim();
+}
+
+function nodeHasInlineHtml(node: ProseMirrorNode): boolean {
+  let found = false;
+  node.descendants((child) => {
+    if (child.marks.some((mark) => mark.type.name === "inlineHtml")) found = true;
+    return !found;
+  });
+  return found;
+}
+
+function serializeInlineHtmlBlock(node: ProseMirrorNode): string {
+  if (node.type.name === "paragraph") return serializeInlineHtmlContent(node);
+  if (node.type.name === "heading") return `${"#".repeat(Number(node.attrs.level) || 1)} ${serializeInlineHtmlContent(node)}`;
+  if (node.type.name === "blockquote") {
+    return serializeInlineHtmlChildren(node)
+      .split("\n")
+      .map((line) => `> ${line}`)
+      .join("\n");
+  }
+  if (node.type.name === "bulletList" || node.type.name === "orderedList" || node.type.name === "taskList") {
+    const lines: string[] = [];
+    node.forEach((child, _offset, index) => {
+      const marker = node.type.name === "orderedList" ? `${index + 1}. ` : "- ";
+      const body = serializeInlineHtmlBlock(child.type.name === "listItem" || child.type.name === "taskItem" ? child.child(0) ?? child : child);
+      lines.push(`${marker}${body}`);
+    });
+    return lines.join("\n");
+  }
+  if (node.isTextblock) return serializeInlineHtmlContent(node);
+  return serializeInlineHtmlChildren(node);
+}
+
+function serializeInlineHtmlChildren(node: ProseMirrorNode): string {
+  const parts: string[] = [];
+  node.forEach((child) => parts.push(serializeInlineHtmlBlock(child)));
+  return parts.join("\n\n");
+}
+
+function serializeInlineHtmlContent(node: ProseMirrorNode): string {
+  let result = "";
+  let active: Array<{ open: string; close: string }> = [];
+  node.forEach((child) => {
+    if (!child.isText || !child.text) {
+      active.forEach((mark) => {
+        result += mark.close;
+      });
+      active = [];
+      result += child.isText ? "" : child.textContent;
+      return;
+    }
+    const marks = orderedHtmlMarks(node, child);
+    let shared = 0;
+    while (shared < active.length && shared < marks.length && active[shared]?.open === marks[shared]?.open) shared += 1;
+    for (let index = active.length - 1; index >= shared; index -= 1) result += active[index]?.close ?? "";
+    for (let index = shared; index < marks.length; index += 1) result += marks[index]?.open ?? "";
+    active = marks;
+    result += wrapMarkdownMarks(child);
+  });
+  for (let index = active.length - 1; index >= 0; index -= 1) result += active[index]?.close ?? "";
+  return result;
+}
+
+function orderedHtmlMarks(parent: ProseMirrorNode, child: ProseMirrorNode): Array<{ open: string; close: string }> {
+  const marks = child.marks
+    .filter((mark) => mark.type.name === "inlineHtml")
+    .map((mark) => ({ open: String(mark.attrs.open ?? ""), close: String(mark.attrs.close ?? "") }));
+  return marks
+    .map((mark, index) => ({ mark, index }))
+    .sort((left, right) => htmlMarkSpan(parent, right.mark) - htmlMarkSpan(parent, left.mark) || right.index - left.index)
+    .map((item) => item.mark);
+}
+
+function htmlMarkSpan(parent: ProseMirrorNode, mark: { open: string; close: string }): number {
+  let span = 0;
+  parent.forEach((child) => {
+    if (child.marks.some((item) => item.type.name === "inlineHtml" && item.attrs.open === mark.open && item.attrs.close === mark.close)) {
+      span += child.nodeSize;
+    }
+  });
+  return span;
+}
+
+function wrapMarkdownMarks(node: ProseMirrorNode): string {
+  let text = node.text ?? "";
+  const names = new Set(node.marks.map((mark) => mark.type.name));
+  if (names.has("code")) text = `\`${text}\``;
+  if (names.has("strike")) text = `~~${text}~~`;
+  if (names.has("italic")) text = `*${text}*`;
+  if (names.has("bold")) text = `**${text}**`;
+  const link = node.marks.find((mark) => mark.type.name === "link");
+  if (link) text = `[${text}](${String(link.attrs.href ?? "")})`;
+  return text;
 }

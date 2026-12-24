@@ -1,9 +1,53 @@
 import { Mark } from "@tiptap/core";
+import { Plugin } from "@tiptap/pm/state";
 
 export const InlineHtmlMark = Mark.create({
   name: "inlineHtml",
-  inclusive: false,
+  inclusive: true,
   excludes: "",
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        appendTransaction(transactions, oldState, newState) {
+          if (!transactions.some((transaction) => transaction.docChanged)) return null;
+          const markType = newState.schema.marks.inlineHtml;
+          if (!markType) return null;
+          const { from, to } = oldState.selection;
+          if (from === to) return null;
+          const inserted = Math.max(0, to - from + newState.doc.content.size - oldState.doc.content.size);
+          if (inserted <= 0) return null;
+          const markRanges = new Map<string, { from: number; to: number; mark: ReturnType<typeof markType.create> }>();
+          oldState.doc.descendants((node, pos) => {
+            if (!node.isText) return;
+            node.marks.forEach((mark) => {
+              if (mark.type !== markType) return;
+              const key = `${mark.attrs.open}|${mark.attrs.close}`;
+              const current = markRanges.get(key);
+              markRanges.set(key, {
+                from: current ? Math.min(current.from, pos) : pos,
+                to: current ? Math.max(current.to, pos + node.nodeSize) : pos + node.nodeSize,
+                mark,
+              });
+            });
+          });
+          let tr = newState.tr;
+          let changed = false;
+          markRanges.forEach((range) => {
+            if (range.to <= from || range.from >= to) return;
+            if (range.from <= from && range.to >= to) return;
+            const before = Math.max(0, range.from - from);
+            const after = Math.max(0, to - range.to);
+            const start = from + before;
+            const end = from + inserted - after;
+            tr = tr.removeMark(from, from + inserted, range.mark);
+            if (start < end) tr = tr.addMark(start, end, range.mark);
+            changed = true;
+          });
+          return changed ? tr : null;
+        },
+      }),
+    ];
+  },
   addAttributes() {
     return {
       open: { default: "" },
@@ -11,20 +55,20 @@ export const InlineHtmlMark = Mark.create({
     };
   },
   parseHTML() {
-    return [{ tag: "span[data-inline-html]" }, { tag: "b[data-inline-html]" }, { tag: "a[data-inline-html]" }];
+    return [{ tag: "[data-inline-html]" }];
   },
   renderHTML({ mark }) {
     const tags = parseOpenTags(String(mark.attrs.open ?? ""));
     if (!tags.length) return ["span", { "data-inline-html": "true" }, 0];
     let node: [string, Record<string, string>, number] | [string, Record<string, string>, unknown] = [
       tags[tags.length - 1]?.name ?? "span",
-      { ...(tags[tags.length - 1]?.attrs ?? {}), "data-inline-html": "true" },
+      { ...displayAttrs(tags[tags.length - 1]?.attrs ?? {}), "data-inline-html": "true" },
       0,
     ];
     for (let index = tags.length - 2; index >= 0; index -= 1) {
       const tag = tags[index];
       if (!tag) continue;
-      node = [tag.name, { ...tag.attrs, "data-inline-html": "true" }, node];
+      node = [tag.name, { ...displayAttrs(tag.attrs), "data-inline-html": "true" }, node];
     }
     return node;
   },
@@ -33,7 +77,13 @@ export const InlineHtmlMark = Mark.create({
     name: "inlineHtml",
     level: "inline",
     start(src: string) {
-      return src.search(/<\/?[A-Za-z][\w:-]*\b/);
+      const pattern = /<\/?[A-Za-z][\w:-]*\b/g;
+      let match = pattern.exec(src);
+      while (match) {
+        if (readOpenTag(src.slice(match.index))) return match.index;
+        match = pattern.exec(src);
+      }
+      return -1;
     },
     tokenize(src: string) {
       const open = readOpenTag(src);
@@ -56,18 +106,6 @@ export const InlineHtmlMark = Mark.create({
     const content = helpers.parseInline?.(helpers.tokenizeInline?.(String(token.text ?? "")) ?? []) ?? [
       { type: "text", text: String(token.text ?? "") },
     ];
-    const nested = content.length === 1 ? content[0] : null;
-    const nestedMark = nested?.marks?.find((mark) => mark.type === "inlineHtml");
-    if (nested && nestedMark) {
-      return {
-        mark: "inlineHtml",
-        attrs: {
-          open: `${String(token.open ?? "")}${String(nestedMark.attrs?.open ?? "")}`,
-          close: `${String(nestedMark.attrs?.close ?? "")}${String(token.close ?? "")}`,
-        },
-        content: [{ type: "text", text: String(nested.text ?? "") }],
-      };
-    }
     return {
       mark: "inlineHtml",
       attrs: { open: String(token.open ?? ""), close: String(token.close ?? "") },
@@ -83,13 +121,15 @@ export const InlineHtmlMark = Mark.create({
 });
 
 export function readOpenTag(src: string): { raw: string; name: string; closing: boolean; selfClosing: boolean } | null {
-  if (!src.startsWith("<")) return null;
+  if (!src.startsWith("<") || isAutolinkToken(src)) return null;
   let index = 1;
   const closing = src[index] === "/";
   if (closing) index += 1;
   const nameMatch = src.slice(index).match(/^[A-Za-z][\w:-]*/);
   if (!nameMatch) return null;
   index += nameMatch[0].length;
+  const next = src[index] ?? "";
+  if (!closing && (next === ":" || next === "@")) return null;
   let quote = "";
   while (index < src.length) {
     const char = src[index] ?? "";
@@ -104,6 +144,10 @@ export function readOpenTag(src: string): { raw: string; name: string; closing: 
     index += 1;
   }
   return null;
+}
+
+function isAutolinkToken(src: string): boolean {
+  return /^<[A-Za-z][A-Za-z0-9+.-]*:[^>\s]*>/.test(src) || /^<[^>\s]+@[^>\s]+>/.test(src);
 }
 
 function findCloseTag(src: string, name: string, from: number): { start: number; end: number } | null {
@@ -148,4 +192,17 @@ function parseOpenTag(open: string): { name: string; attrs: Record<string, strin
     attrs[key] = match[2] ?? match[3] ?? match[4] ?? "";
   }
   return { name: tag.name, attrs };
+}
+
+function displayAttrs(attrs: Record<string, string>): Record<string, string> {
+  const next: Record<string, string> = {};
+  for (const [key, value] of Object.entries(attrs)) {
+    if (/^on/i.test(key)) continue;
+    if ((key === "href" || key === "src") && /^\s*javascript:/i.test(value)) {
+      next[key] = "#";
+      continue;
+    }
+    next[key] = value;
+  }
+  return next;
 }

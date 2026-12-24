@@ -24,7 +24,7 @@ export function sameSerializedBlock(left: string, right: string): boolean {
   return normalizeSerializerNoise(left) === normalizeSerializerNoise(right);
 }
 
-export function preserveEditedBlock(original: string, edited: string): string {
+export function preserveEditedBlock(original: string, edited: string, restoreHtml = true): string {
   let next = decodeCommentEntities(edited);
   if (blockKind(original) === "list" && blockKind(next) === "list" && listKind(original) === listKind(next)) {
     next = restoreListMarkers(original, next);
@@ -38,7 +38,7 @@ export function preserveEditedBlock(original: string, edited: string): string {
   if (commentSignature(original) !== commentSignature(next)) {
     return next;
   }
-  if (/<[a-zA-Z!/?]/.test(original) && !/<[a-zA-Z!/?]/.test(next)) {
+  if (restoreHtml && /<[a-zA-Z!/?]/.test(original) && !/<[a-zA-Z!/?]/.test(next)) {
     const restored = reapplyInlineHtml(original, next);
     if (
       isWellFormedInline(restored) &&
@@ -142,12 +142,12 @@ function singleTagPair(markdown: string): { open: number; close: number; openRaw
   let index = 0;
   while (index < markdown.length) {
     if (markdown[index] === "<") {
-      const close = markdown.indexOf(">", index);
-      if (close === -1) break;
-      const raw = markdown.slice(index, close + 1);
+      const close = skipMarkup(markdown, index);
+      if (close <= index) break;
+      const raw = markdown.slice(index, close);
       const name = raw.match(/^<\/?([a-zA-Z][\w:-]*)/)?.[1]?.toLowerCase() ?? "";
       tags.push({ raw, index: visible, closing: raw.startsWith("</"), name });
-      index = close + 1;
+      index = close;
       continue;
     }
     visible += 1;
@@ -159,7 +159,7 @@ function singleTagPair(markdown: string): { open: number; close: number; openRaw
 
 function crossesTagBoundary(markdown: string, start: number, end: number): boolean {
   const slice = markdown.slice(start, end);
-  return /<\/?[a-zA-Z][\w:-]*\b[^>]*>/.test(slice);
+  return /<\/?[a-zA-Z][\w:-]*\b/.test(slice);
 }
 
 function markdownIndexForVisible(markdown: string, visibleIndex: number, skipLeadingTags: boolean): number {
@@ -206,10 +206,21 @@ function skipMarkup(markdown: string, index: number): number {
 }
 
 function visibleText(block: string): string {
-  return decodeCommentEntities(block)
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<[^>]+>/g, "")
-    .trim();
+  return stripMarkup(decodeCommentEntities(block)).trim();
+}
+
+function stripMarkup(block: string): string {
+  let text = "";
+  let index = 0;
+  while (index < block.length) {
+    if (block[index] === "<") {
+      index = skipMarkup(block, index);
+      continue;
+    }
+    text += block[index];
+    index += 1;
+  }
+  return text;
 }
 
 export function decodeCommentEntities(block: string): string {
@@ -217,16 +228,22 @@ export function decodeCommentEntities(block: string): string {
 }
 
 function isWellFormedInline(block: string): boolean {
-  const tags = [...block.matchAll(/<\/?([a-zA-Z][\w:-]*)\b[^>]*>/g)];
   const stack: string[] = [];
-  for (const match of tags) {
-    const raw = match[0];
-    const name = match[1]?.toLowerCase() ?? "";
+  let index = 0;
+  while (index < block.length) {
+    if (block[index] !== "<") {
+      index += 1;
+      continue;
+    }
+    const end = skipMarkup(block, index);
+    const raw = block.slice(index, end);
+    const name = raw.match(/^<\/?([a-zA-Z][\w:-]*)/)?.[1]?.toLowerCase() ?? "";
     if (raw.startsWith("</")) {
       if (stack.pop() !== name) return false;
-    } else if (!/\/>$/.test(raw) && name !== "br" && name !== "img") {
+    } else if (name && !/\/>$/.test(raw) && name !== "br" && name !== "img") {
       stack.push(name);
     }
+    index = end > index ? end : index + 1;
   }
   return stack.length === 0;
 }
@@ -287,9 +304,7 @@ function splitMarkedBlocks(source: string): string[] {
 }
 
 export function blockFingerprint(block: string): string {
-  return decodeCommentEntities(block)
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<[^>]+>/g, "")
+  return stripMarkup(decodeCommentEntities(block))
     .replace(/^#{1,6}\s+/gm, "")
     .replace(/^\s*>\s?/gm, "")
     .replace(/^\s*([-*+]|\d+\.)\s+/gm, "")

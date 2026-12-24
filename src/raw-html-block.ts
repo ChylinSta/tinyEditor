@@ -26,7 +26,7 @@ export const RawHtmlBlock = Node.create({
       dom.className = "te-html-block";
       const paint = (raw: string, source: boolean) => {
         dom.replaceChildren();
-        if (source || !canRenderHtml(raw)) {
+        if (source || !canRenderHtml(raw) || !sanitizeHtml(raw).replace(/<[^>]+>/g, "").trim()) {
           const pre = document.createElement("pre");
           pre.className = "te-raw-html";
           pre.contentEditable = "true";
@@ -36,8 +36,8 @@ export const RawHtmlBlock = Node.create({
         }
         const view = document.createElement("div");
         view.className = "te-html-render";
-        view.contentEditable = "true";
         view.innerHTML = sanitizeHtml(raw);
+        view.contentEditable = canMapRenderedHtml(raw, view) ? "true" : "false";
         dom.appendChild(view);
       };
       paint(String(node.attrs.raw ?? ""), Boolean(node.attrs.source));
@@ -46,11 +46,15 @@ export const RawHtmlBlock = Node.create({
         if (typeof pos !== "number") return;
         const current = editor.state.doc.nodeAt(pos);
         if (!current || current.type.name !== "rawHtmlBlock") return;
-        const source = Boolean(current.attrs.source) || !canRenderHtml(String(current.attrs.raw ?? ""));
+        const currentRaw = String(current.attrs.raw ?? "");
+        const source = Boolean(current.attrs.source) || !canRenderHtml(currentRaw) || !sanitizeHtml(currentRaw).replace(/<[^>]+>/g, "").trim();
         const rendered = dom.querySelector(".te-html-render");
-        const next = source
-          ? (dom.textContent ?? "")
-          : applyRenderedText(String(current.attrs.raw ?? ""), rendered?.textContent ?? "");
+        const raw = String(current.attrs.raw ?? "");
+        const next = source ? (dom.textContent ?? "") : rendered ? applyRenderedHtml(raw, rendered) : raw;
+        if (next === null) {
+          editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, source: true }));
+          return;
+        }
         if (next === current.attrs.raw) return;
         editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, raw: next }));
       };
@@ -95,7 +99,10 @@ export const RawHtmlBlock = Node.create({
   },
   parseMarkdown(token) {
     const raw = String(token.raw ?? "").replace(/\n+$/, "");
-    return { type: "rawHtmlBlock", attrs: { raw, source: !canRenderHtml(raw) } };
+    return {
+      type: "rawHtmlBlock",
+      attrs: { raw, source: !canRenderHtml(raw) || !sanitizeHtml(raw).replace(/<[^>]+>/g, "").trim() },
+    };
   },
   renderMarkdown(node) {
     return String(node.attrs?.raw ?? "");
@@ -128,20 +135,26 @@ export function canRenderHtml(raw: string): boolean {
 }
 
 export function applyRenderedText(raw: string, renderedText: string): string {
-  const parts = splitHtmlParts(raw);
-  const textIndexes = parts
-    .map((part, index) => ({ part, index }))
-    .filter((item) => !item.part.startsWith("<") && item.part.trim());
-  const next = renderedText.replace(/\s+/g, " ").trim();
-  if (!next) return "";
-  if (textIndexes.length !== 1) return raw;
-  const current = textIndexes[0];
-  if (!current) return raw;
-  const leading = current.part.match(/^\s*/)?.[0] ?? "";
-  const trailing = current.part.match(/\s*$/)?.[0] ?? "";
-  if (current.part.trim() === next) return raw;
-  parts[current.index] = `${leading}${next}${trailing}`;
-  return parts.join("");
+  const host = document.createElement("div");
+  host.innerHTML = sanitizeHtml(raw);
+  const texts = htmlTextNodes(host);
+  if (texts.length === 1) {
+    const node = firstTextNode(host);
+    if (node) node.textContent = renderedText;
+  }
+  return applyRenderedHtml(raw, host) ?? raw;
+}
+
+export function canMapRenderedHtml(raw: string, rendered: ParentNode): boolean {
+  return applyRenderedHtml(raw, rendered) !== null;
+}
+
+export function applyRenderedHtml(raw: string, rendered: ParentNode): string | null {
+  const expected = htmlTextNodes(parseHtml(sanitizeHtml(raw)));
+  const actual = htmlTextNodes(rendered);
+  if (!expected.length || expected.length !== actual.length) return null;
+  if (expected.every((text, index) => text === actual[index])) return raw;
+  return replaceRawTextNodes(raw, expected, actual);
 }
 
 export function sanitizeHtml(raw: string): string {
@@ -185,44 +198,110 @@ function continueClosedHtml(lines: string[], blankIndex: number): string | null 
   if (!tag || !TYPE6.test(tag)) return null;
   const before = lines.slice(0, blankIndex + 1).join("\n");
   if (!before.replace(/<[^>]+>/g, "").trim()) return null;
-  const rest = lines.slice(blankIndex + 1).join("\n");
-  if (!new RegExp(`</${tag}\\s*>`, "i").test(rest)) return null;
+  const rest = lines.slice(blankIndex + 1);
+  const close = new RegExp(`</${tag}\\s*>`, "i");
+  if (!close.test(rest.join("\n"))) return null;
   let raw = before;
-  for (let index = blankIndex + 1; index < lines.length; index += 1) {
-    raw += `\n${lines[index] ?? ""}`;
-    if (new RegExp(`</${tag}\\s*>`, "i").test(raw)) return raw.replace(/\n+$/, "");
+  let seenContent = false;
+  for (const line of rest) {
+    if (!line.trim()) {
+      if (seenContent) return null;
+      raw += `\n${line}`;
+      continue;
+    }
+    seenContent = true;
+    raw += `\n${line}`;
+    if (close.test(raw)) return raw.replace(/\n+$/, "");
   }
   return null;
 }
 
-function splitHtmlParts(raw: string): string[] {
-  const parts: string[] = [];
-  let text = "";
-  let index = 0;
-  while (index < raw.length) {
-    if (raw[index] !== "<") {
-      text += raw[index];
-      index += 1;
+function parseHtml(raw: string): HTMLTemplateElement {
+  const template = document.createElement("template");
+  template.innerHTML = raw;
+  return template;
+}
+
+function htmlTextNodes(root: ParentNode): string[] {
+  const texts: string[] = [];
+  const visit = (node: { nodeType: number; textContent: string | null; childNodes: NodeListOf<ChildNode> }) => {
+    if (node.nodeType === 3) {
+      texts.push(node.textContent ?? "");
+      return;
+    }
+    node.childNodes.forEach(visit);
+  };
+  if ("content" in root) visit((root as HTMLTemplateElement).content);
+  else root.childNodes.forEach(visit);
+  return texts;
+}
+
+function firstTextNode(root: ParentNode): Text | null {
+  const visit = (node: ChildNode): Text | null => {
+    if (node.nodeType === 3) return node as Text;
+    for (const child of node.childNodes) {
+      const found = visit(child);
+      if (found) return found;
+    }
+    return null;
+  };
+  for (const child of root.childNodes) {
+    const found = visit(child);
+    if (found) return found;
+  }
+  return null;
+}
+
+function replaceRawTextNodes(raw: string, expected: string[], actual: string[]): string | null {
+  let cursor = 0;
+  let textIndex = 0;
+  let next = "";
+  while (cursor < raw.length) {
+    if (raw[cursor] === "<") {
+      const end = skipRawTag(raw, cursor);
+      next += raw.slice(cursor, end);
+      cursor = end;
       continue;
     }
-    if (text) parts.push(text);
-    text = "";
-    let quote = "";
-    let end = index + 1;
-    while (end < raw.length) {
-      const char = raw[end] ?? "";
-      if (quote) {
-        if (char === quote) quote = "";
-      } else if (char === '"' || char === "'") quote = char;
-      else if (char === ">") break;
-      end += 1;
+    let end = cursor;
+    while (end < raw.length && raw[end] !== "<") end += 1;
+    const chunk = raw.slice(cursor, end);
+    const decoded = decodeHtml(chunk);
+    if (textIndex < expected.length && decoded === expected[textIndex]) {
+      next += actual[textIndex] === expected[textIndex] ? chunk : escapeHtml(actual[textIndex] ?? "");
+      textIndex += 1;
+    } else if (!decoded) {
+      next += chunk;
+    } else {
+      return null;
     }
-    parts.push(raw.slice(index, Math.min(raw.length, end + 1)));
-    parts.push("");
-    index = end + 1;
+    cursor = end;
   }
-  if (text) parts.push(text);
-  return parts;
+  return textIndex === expected.length ? next : null;
+}
+
+function skipRawTag(raw: string, index: number): number {
+  let quote = "";
+  let cursor = index + 1;
+  while (cursor < raw.length) {
+    const char = raw[cursor] ?? "";
+    if (quote) {
+      if (char === quote) quote = "";
+    } else if (char === '"' || char === "'") quote = char;
+    else if (char === ">") return cursor + 1;
+    cursor += 1;
+  }
+  return raw.length;
+}
+
+function decodeHtml(value: string): string {
+  const textarea = document.createElement("textarea");
+  textarea.innerHTML = value;
+  return textarea.value;
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 function htmlBlockClosed(raw: string, close: string): boolean {
