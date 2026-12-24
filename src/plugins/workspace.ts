@@ -53,6 +53,7 @@ export const workspacePlugin: Plugin = {
         refreshChrome();
       },
       async newDocument(format: DocFormat) {
+        if (!(await confirmDiscard())) return;
         const content = format === "html" ? createEmptyHtmlDocument() : WELCOME_MARKDOWN;
         await workspace.load({
           content,
@@ -62,6 +63,7 @@ export const workspacePlugin: Plugin = {
         });
       },
       async open() {
+        if (!(await confirmDiscard())) return;
         const file = await host.openDialog();
         if (!file) return;
         await workspace.load({
@@ -72,6 +74,7 @@ export const workspacePlugin: Plugin = {
         });
       },
       async openPath(path: string) {
+        if (!(await confirmDiscard())) return;
         const file = await host.openPath(path);
         await workspace.load({
           content: file.content,
@@ -86,18 +89,35 @@ export const workspacePlugin: Plugin = {
           await workspace.saveAs();
           return;
         }
-        await host.writeFile(workspace.filePath, content);
+        try {
+          await host.writeFile(workspace.filePath, content);
+        } catch (error) {
+          workspace.dirty = true;
+          refreshChrome();
+          ui.toast(`保存失败：${error instanceof Error ? error.message : "无法写入文件"}`);
+          await persistRecovery(content);
+          return;
+        }
         pristine = content;
         workspace.dirty = false;
         refreshChrome();
         ui.toast("已保存");
+        await host.clearRecovery?.();
         ctx.emit("document/save", workspace.filePath);
       },
       async saveAs() {
         const content = workspace.dirty ? await collectContent() : pristine;
         const path = await host.saveDialog(workspace.fileName);
         if (!path) return;
-        await host.writeFile(path, content);
+        try {
+          await host.writeFile(path, content);
+        } catch (error) {
+          workspace.dirty = true;
+          refreshChrome();
+          ui.toast(`保存失败：${error instanceof Error ? error.message : "无法写入文件"}`);
+          await persistRecovery(content);
+          return;
+        }
         workspace.filePath = path;
         workspace.fileName = path.split(/[\\/]/).at(-1) || workspace.fileName;
         workspace.format = detectFormat(workspace.fileName) ?? workspace.format;
@@ -106,6 +126,7 @@ export const workspacePlugin: Plugin = {
         await host.addRecent(path);
         refreshChrome();
         ui.toast("已保存");
+        await host.clearRecovery?.();
       },
       async setView(view: ViewMode) {
         if (view === workspace.view) return;
@@ -191,6 +212,31 @@ export const workspacePlugin: Plugin = {
       );
       ui.statusRight.textContent = `${workspace.format === "html" ? "HTML" : "Markdown"} · ${workspace.view === "source" ? "源码" : "所见即所得"} · ${words} 字`;
       void host.setTitle(`${workspace.fileName}${mark} - tinyEditor`);
+      void host.setDirty?.(workspace.dirty);
+      if (workspace.dirty) scheduleRecovery();
+    }
+
+    let recoveryTimer = 0;
+    function scheduleRecovery() {
+      window.clearTimeout(recoveryTimer);
+      recoveryTimer = window.setTimeout(() => {
+        void persistRecovery(workspace.getContent());
+      }, 800);
+    }
+
+    async function persistRecovery(content: string) {
+      await host.writeRecovery?.({
+        filePath: workspace.filePath,
+        fileName: workspace.fileName,
+        format: workspace.format,
+        content,
+        savedAt: Date.now(),
+      });
+    }
+
+    async function confirmDiscard() {
+      if (!workspace.dirty) return true;
+      return window.confirm("当前文档尚未保存，确定离开吗？");
     }
 
     ui.source.addEventListener("input", () => {
@@ -215,8 +261,22 @@ export const workspacePlugin: Plugin = {
       if (!loading) workspace.dirty = true;
       refreshChrome();
     });
+    ctx.effect(() => window.clearTimeout(recoveryTimer));
     ctx.on("app/ready", () => {
       void (async () => {
+        const recovery = (await host.readRecovery?.()) ?? null;
+        if (recovery?.content && window.confirm("发现上次未保存的内容，是否恢复？")) {
+          await workspace.load({
+            content: recovery.content,
+            format: recovery.format,
+            fileName: recovery.fileName,
+            filePath: recovery.filePath,
+          });
+          workspace.dirty = true;
+          refreshChrome();
+          return;
+        }
+        if (recovery?.content) await host.clearRecovery?.();
         const pending = (await host.pendingFile?.()) ?? null;
         if (pending) await workspace.openPath(pending);
         else await workspace.newDocument("markdown");

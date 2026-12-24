@@ -20,7 +20,7 @@ export const pluginsPlugin: Plugin = {
       ui.overlay.innerHTML = `
         <div class="te-dialog te-plugin-manager">
           <h2>插件管理</h2>
-          <p class="te-muted">功能以插件形式安装。安装、卸载和启用都在本地完成，不访问网络。</p>
+          <p class="te-muted">功能以插件形式安装。安装、卸载和启用都在本地完成，不访问网络。新安装的第三方插件默认禁用，确认来源后再启用。</p>
           <div class="te-plugin-actions">
             <button id="te-install-folder">从文件夹安装</button>
             <button id="te-install-package">从插件包安装</button>
@@ -63,6 +63,14 @@ export const pluginsPlugin: Plugin = {
       ui.overlay.querySelectorAll<HTMLInputElement>("[data-enable]").forEach((input) => {
         input.addEventListener("change", async () => {
           const id = input.dataset.enable || "";
+          const plugin = installed.find((item) => item.id === id);
+          if (input.checked && plugin && !plugin.builtin) {
+            const ok = window.confirm(`启用插件“${plugin.name}”？它会在编辑器中运行，请只启用你信任的插件。`);
+            if (!ok) {
+              input.checked = false;
+              return;
+            }
+          }
           const disabled = new Set(config.disabledPlugins);
           if (input.checked) disabled.delete(id);
           else disabled.add(id);
@@ -94,6 +102,7 @@ export const pluginsPlugin: Plugin = {
       if (!plugin.builtin && !config.disabledPlugins.includes(plugin.id)) {
         config.disabledPlugins = [...config.disabledPlugins, plugin.id];
         await host.writeUserConfig(dumpConfig(config));
+        sessionStorage.setItem("tinyeditor:notice", `插件“${plugin.name}”已安装，默认未启用。确认来源后请在插件管理中勾选启用。`);
       }
       location.reload();
     }

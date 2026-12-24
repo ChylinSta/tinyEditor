@@ -55,6 +55,11 @@ export const shellPlugin: Plugin = {
       },
     };
     ctx.provide("ui", ui);
+    const notice = sessionStorage.getItem("tinyeditor:notice");
+    if (notice) {
+      sessionStorage.removeItem("tinyeditor:notice");
+      ui.toast(notice);
+    }
 
     root.querySelectorAll<HTMLButtonElement>("[data-cmd]").forEach((button) => {
       button.addEventListener("click", () => void commands.run(button.dataset.cmd || ""));

@@ -13,23 +13,32 @@ export async function bootApp(): Promise<Context> {
 
   const installed = await host.listInstalledPlugins();
   const userMap = await loadUserPlugins(installed);
-  const featureEntries: PluginEntry[] = installed.map((plugin) => ({
-    id: plugin.id,
-    plugin: plugin.builtin || `user:${plugin.id}`,
-    disabled: config.disabledPlugins.includes(plugin.id),
-    config: config.pluginConfig[plugin.id] ?? {},
-  }));
+  const builtinEntries: PluginEntry[] = installed
+    .filter((plugin) => plugin.builtin)
+    .map((plugin) => ({
+      id: plugin.id,
+      plugin: plugin.builtin || plugin.id,
+      disabled: config.disabledPlugins.includes(plugin.id),
+      config: config.pluginConfig[plugin.id] ?? {},
+    }));
 
-  await loadPluginTree(ctx, [...config.plugins, ...featureEntries], (name) => {
-    if (name.startsWith("user:")) {
-      const plugin = userMap.get(name.slice(5));
-      if (!plugin) throw new Error(`找不到用户插件: ${name}`);
-      return plugin;
-    }
+  await loadPluginTree(ctx, [...config.plugins, ...builtinEntries], (name) => {
     const plugin = builtinPlugins[name];
     if (!plugin) throw new Error(`找不到内置插件: ${name}`);
     return plugin;
   });
+
+  for (const info of installed) {
+    if (info.builtin || config.disabledPlugins.includes(info.id)) continue;
+    const plugin = userMap.get(info.id);
+    if (!plugin) continue;
+    try {
+      await ctx.plugin(info.id, plugin, config.pluginConfig[info.id] ?? {});
+    } catch (error) {
+      console.error("用户插件运行失败", info.id, error);
+      ctx.tryGet<{ toast(message: string): void }>("ui")?.toast(`插件 ${info.name} 启动失败，已跳过`);
+    }
+  }
 
   ctx.emit("app/ready");
   return ctx;

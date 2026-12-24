@@ -42,12 +42,24 @@ export interface DesktopHost {
   onOpenPath(listener: (path: string) => void): void;
   onMenuCommand?(listener: (command: string) => void): void;
   setTitle(title: string): Promise<void>;
+  setDirty?(dirty: boolean): Promise<void>;
   pendingFile?(): Promise<string | null>;
+  readRecovery?(): Promise<RecoveryDraft | null>;
+  writeRecovery?(draft: RecoveryDraft): Promise<void>;
+  clearRecovery?(): Promise<void>;
+}
+
+export interface RecoveryDraft {
+  filePath: string | null;
+  fileName: string;
+  format: "markdown" | "html";
+  content: string;
+  savedAt: number;
 }
 
 declare global {
   interface Window {
-    tinyeditor?: DesktopHost;
+    tinyeditorBootstrap?: () => DesktopHost | null;
   }
 }
 
@@ -114,16 +126,31 @@ export function createBrowserHost(): DesktopHost {
     async pendingFile() {
       return null;
     },
+    async readRecovery() {
+      const raw = localStorage.getItem("tinyeditor:recovery");
+      return raw ? (JSON.parse(raw) as RecoveryDraft) : null;
+    },
+    async writeRecovery(draft: RecoveryDraft) {
+      localStorage.setItem("tinyeditor:recovery", JSON.stringify(draft));
+    },
+    async clearRecovery() {
+      localStorage.removeItem("tinyeditor:recovery");
+    },
   };
 }
 
 let capturedHost: DesktopHost | null = null;
 
+export function claimDesktopHost(bootstrap: (() => DesktopHost | null) | undefined): DesktopHost {
+  const claimed = bootstrap?.() ?? null;
+  return claimed ?? createBrowserHost();
+}
+
 export function captureHost(): DesktopHost {
-  capturedHost = window.tinyeditor ?? createBrowserHost();
+  capturedHost = claimDesktopHost(window.tinyeditorBootstrap);
   return capturedHost;
 }
 
 export function getHost(): DesktopHost {
-  return capturedHost ?? window.tinyeditor ?? createBrowserHost();
+  return capturedHost ?? createBrowserHost();
 }

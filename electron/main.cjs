@@ -21,6 +21,8 @@ const isDev = Boolean(process.env.TINYEDITOR_DEV);
 let mainWindow = null;
 let pendingOpenPath = process.argv.find((arg) => /\.(md|markdown|html|htm)$/i.test(arg)) || null;
 let fileAccess = null;
+let documentDirty = false;
+let allowClose = false;
 
 function userRoot() {
   return path.join(app.getPath("userData"));
@@ -44,6 +46,10 @@ function catalogDir() {
 
 function pluginsReadyPath() {
   return path.join(userRoot(), "plugins-ready");
+}
+
+function recoveryPath() {
+  return path.join(userRoot(), "recovery.json");
 }
 
 function blockedLogPath() {
@@ -154,6 +160,28 @@ function createWindow() {
     if (pendingOpenPath) {
       mainWindow.webContents.send("file:open", pendingOpenPath);
     }
+  });
+
+  mainWindow.on("close", (event) => {
+    if (allowClose || !documentDirty) return;
+    event.preventDefault();
+    const choice = dialog.showMessageBoxSync(mainWindow, {
+      type: "warning",
+      buttons: ["取消", "不保存", "保存"],
+      defaultId: 2,
+      cancelId: 0,
+      title: "未保存的更改",
+      message: "当前文档尚未保存。",
+      detail: "关闭前可以先保存，或放弃这些更改。",
+    });
+    if (choice === 0) return;
+    if (choice === 2) {
+      mainWindow.webContents.send("menu:command", "save");
+      return;
+    }
+    allowClose = true;
+    documentDirty = false;
+    mainWindow.close();
   });
 
   mainWindow.on("closed", () => {
@@ -329,6 +357,34 @@ function registerIpc() {
   });
   handle("window:title", async (_event, title) => {
     if (typeof title === "string") mainWindow?.setTitle(title.slice(0, 200));
+  });
+  handle("window:dirty", async (_event, dirty) => {
+    documentDirty = Boolean(dirty);
+  });
+  handle("recovery:read", async () => {
+    try {
+      return JSON.parse(await fs.readFile(recoveryPath(), "utf8"));
+    } catch {
+      return null;
+    }
+  });
+  handle("recovery:write", async (_event, payload) => {
+    if (!payload || typeof payload.content !== "string" || payload.content.length > 8_000_000) {
+      throw new Error("恢复内容无效或过大");
+    }
+    await fs.writeFile(
+      recoveryPath(),
+      JSON.stringify({
+        filePath: typeof payload.filePath === "string" ? payload.filePath : null,
+        fileName: typeof payload.fileName === "string" ? payload.fileName.slice(0, 200) : "未命名.md",
+        format: payload.format === "html" ? "html" : "markdown",
+        content: payload.content,
+        savedAt: Date.now(),
+      }),
+    );
+  });
+  handle("recovery:clear", async () => {
+    await fs.rm(recoveryPath(), { force: true });
   });
   handle("app:pendingFile", async () => {
     const path = pendingOpenPath;

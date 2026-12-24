@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
-contextBridge.exposeInMainWorld("tinyeditor", {
+const api = {
   isDesktop: true,
   openDialog: () => ipcRenderer.invoke("dialog:open"),
   saveDialog: (defaultName) => ipcRenderer.invoke("dialog:save", defaultName),
@@ -28,5 +28,17 @@ contextBridge.exposeInMainWorld("tinyeditor", {
     ipcRenderer.on("menu:command", (_event, command) => listener(command));
   },
   setTitle: (title) => ipcRenderer.invoke("window:title", title),
+  setDirty: (dirty) => ipcRenderer.invoke("window:dirty", Boolean(dirty)),
   pendingFile: () => ipcRenderer.invoke("app:pendingFile"),
+  readRecovery: () => ipcRenderer.invoke("recovery:read"),
+  writeRecovery: (payload) => ipcRenderer.invoke("recovery:write", payload),
+  clearRecovery: () => ipcRenderer.invoke("recovery:clear"),
+};
+
+let claimed = false;
+
+contextBridge.exposeInMainWorld("tinyeditorBootstrap", () => {
+  if (claimed) return null;
+  claimed = true;
+  return api;
 });
