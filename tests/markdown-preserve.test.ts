@@ -126,7 +126,8 @@ Hello world
       "Hello WORLD EXTRA\n",
       "Hello world extra\n",
     );
-    expect(crossed).not.toMatch(/<span class="x">WORLD EXTRA\s*$/);
+    expect(crossed).toContain('<span class="x">');
+    expect(crossed).toContain("</span>");
     expect(isBalanced(crossed)).toBe(true);
   });
 
@@ -248,6 +249,76 @@ describe("markdown block preservation", () => {
     expect(removed).not.toContain("<!-- keep -->");
     expect(removed).toContain("Hello");
     expect(removed).toContain("world");
+  });
+
+  it("keeps loose lists, spans, and emphasis when only the title changes", () => {
+    const source = `# 标题
+
+* 一项
+
+* 二项
+
+Hello <span class="x">world</span>
+
+一段 _斜体_ 文字
+`;
+    const saved = editMarkdown(source, (editor) => {
+      replaceText(editor, "标题", "标题改");
+    });
+    expect(saved).toContain("# 标题改");
+    expect(saved).toContain("* 一项");
+    expect(saved).toContain("* 二项");
+    expect(saved).toContain('Hello <span class="x">world</span>');
+    expect(saved).toContain("一段 _斜体_ 文字");
+    expect(saved).not.toContain("- 一项");
+  });
+
+  it("keeps quotes, fenced blanks, indented code, and HTML blocks as whole units", () => {
+    const quote = editMarkdown("> 引用一\n>\n> 引用二\n\n后一段\n", (editor) => {
+      replaceText(editor, "后一段", "后一段改");
+    });
+    expect(quote).toContain("> 引用一");
+    expect(quote).toContain("> 引用二");
+    expect(quote).toContain("后一段改");
+
+    const fence = editMarkdown("```\nkeep\n\n<!-- in code -->\n```\n\n后一段\n", (editor) => {
+      replaceText(editor, "后一段", "后一段改");
+    });
+    expect(fence).toContain("```\nkeep\n\n<!-- in code -->\n```");
+    expect(fence).toContain("后一段改");
+
+    const indent = editMarkdown("    code\n\n    more\n\npara\n", (editor) => {
+      replaceText(editor, "para", "para改");
+    });
+    expect(indent).toContain("    code");
+    expect(indent).toContain("    more");
+    expect(indent).toContain("para改");
+
+    const html = editMarkdown("<div>hello</div>\n\n后一段\n", (editor) => {
+      replaceText(editor, "后一段", "后一段改");
+    });
+    expect(html).toContain("<div>hello</div>");
+    expect(html).toContain("后一段改");
+  });
+
+  it("keeps a span when a rewrite crosses the tag boundary", () => {
+    const saved = editMarkdown('Hello <span class="x">world</span> extra\n', (editor) => {
+      replaceText(editor, "world extra", "WORLD EXTRA");
+    });
+    expect(saved).toContain("<span");
+    expect(saved).toContain("</span>");
+    expect(saved).toContain("WORLD");
+    expect(saved).toContain("EXTRA");
+  });
+
+  it("keeps compact table spacing after a cell edit", () => {
+    const source = "| a | b |\n| --- | --- |\n| 1 | 2 |\n";
+    const saved = editMarkdown(source, (editor) => {
+      replaceText(editor, "1", "9");
+    });
+    expect(saved).toContain("| a | b |");
+    expect(saved).toContain("| 9 | 2 |");
+    expect(saved).not.toContain("| a   | b   |");
   });
 
   it("uses the saved node snapshot after a later revert", () => {

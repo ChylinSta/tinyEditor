@@ -1,6 +1,13 @@
 import { Extension, type Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { decodeCommentEntities, preserveEditedBlock, sameSerializedBlock, splitMarkdownBlocks } from "./markdown-preserve";
+import {
+  blockFingerprint,
+  blockKind,
+  decodeCommentEntities,
+  preserveEditedBlock,
+  sameSerializedBlock,
+  splitMarkdownBlocks,
+} from "./markdown-preserve";
 
 const BLOCK_TYPES = [
   "paragraph",
@@ -33,18 +40,48 @@ export const MarkdownBlockMeta = Extension.create({
 export function stampMarkdownBlocks(editor: Editor, original: string): void {
   const blocks = splitMarkdownBlocks(original);
   const nodes = topLevelNodes(editor);
-  if (nodes.length !== blocks.length) return;
+  const aligned = alignBlocks(editor, nodes, blocks);
   const { tr } = editor.state;
-  nodes.forEach((item, index) => {
-    const loaded = serializeNode(editor, item.node);
+  aligned.forEach((originalBlock, index) => {
+    const item = nodes[index];
+    if (!item || !originalBlock) return;
     tr.setNodeMarkup(item.pos, undefined, {
       ...item.node.attrs,
-      teOriginal: blocks[index] ?? null,
-      teLoaded: loaded,
+      teOriginal: originalBlock,
+      teLoaded: serializeNode(editor, item.node),
     });
   });
   tr.setMeta("addToHistory", false);
   editor.view.dispatch(tr);
+}
+
+function alignBlocks(
+  editor: Editor,
+  nodes: Array<{ node: ProseMirrorNode; pos: number }>,
+  blocks: string[],
+): Array<string | null> {
+  if (nodes.length === blocks.length) return blocks;
+  const aligned: Array<string | null> = nodes.map(() => null);
+  let blockIndex = 0;
+  nodes.forEach((item, nodeIndex) => {
+    const loaded = serializeNode(editor, item.node);
+    for (let index = blockIndex; index < blocks.length; index += 1) {
+      const block = blocks[index] ?? "";
+      if (!blocksCompatible(loaded, block)) continue;
+      aligned[nodeIndex] = block;
+      blockIndex = index + 1;
+      break;
+    }
+  });
+  return aligned;
+}
+
+function blocksCompatible(loaded: string, original: string): boolean {
+  if (sameSerializedBlock(loaded, original)) return true;
+  if (blockKind(loaded) !== blockKind(original) && blockKind(original) !== "para") return false;
+  const left = blockFingerprint(loaded);
+  const right = blockFingerprint(original);
+  return Boolean(left) && left === right;
 }
 
 export function serializePreservedMarkdown(editor: Editor): string {
