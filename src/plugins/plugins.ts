@@ -54,11 +54,11 @@ export const pluginsPlugin: Plugin = {
       ui.overlay.querySelector("#te-plugins-close")?.addEventListener("click", () => ui.overlay.classList.add("hidden"));
       ui.overlay.querySelector("#te-install-folder")?.addEventListener("click", async () => {
         const result = await host.installPluginFromFolder();
-        if (result) location.reload();
+        if (result) await finishInstall(result);
       });
       ui.overlay.querySelector("#te-install-package")?.addEventListener("click", async () => {
         const result = await host.installPluginFromPackage();
-        if (result) location.reload();
+        if (result) await finishInstall(result);
       });
       ui.overlay.querySelectorAll<HTMLInputElement>("[data-enable]").forEach((input) => {
         input.addEventListener("change", async () => {
@@ -89,6 +89,14 @@ export const pluginsPlugin: Plugin = {
     };
 
     commands.register("plugins", () => void open(), "插件管理");
+
+    async function finishInstall(plugin: InstalledPlugin) {
+      if (!plugin.builtin && !config.disabledPlugins.includes(plugin.id)) {
+        config.disabledPlugins = [...config.disabledPlugins, plugin.id];
+        await host.writeUserConfig(dumpConfig(config));
+      }
+      location.reload();
+    }
   },
 };
 

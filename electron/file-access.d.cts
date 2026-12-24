@@ -3,7 +3,7 @@ export function createFileAccess(options: { userRoot: string }): {
   grantPending(filePath: string): string | null;
   grantRecent(filePath: string): string;
   canOpen(filePath: string): boolean;
-  assertReadable(filePath: string): Promise<string>;
+  assertReadable(filePath: string, kind?: "document" | "image" | "include" | "app"): Promise<string>;
   assertWritable(filePath: string): Promise<string>;
   assertAssetTarget(
     docPath: string | null,

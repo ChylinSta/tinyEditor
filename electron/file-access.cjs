@@ -3,6 +3,7 @@ const path = require("node:path");
 const { isInside } = require("./security.cjs");
 
 const IMAGE_EXT = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico"]);
+const INCLUDE_EXT = new Set([".puml", ".plantuml", ".iuml", ".pu", ".wsd"]);
 
 function createFileAccess({ userRoot }) {
   const documents = new Set();
@@ -54,8 +55,8 @@ function createFileAccess({ userRoot }) {
     }
   }
 
-  async function allowedReadRoots() {
-    const roots = [path.resolve(userRoot)];
+  async function documentRoots() {
+    const roots = [];
     for (const dir of documentDirs) {
       try {
         roots.push(await fs.realpath(dir));
@@ -66,12 +67,18 @@ function createFileAccess({ userRoot }) {
     return roots;
   }
 
-  async function assertReadable(filePath) {
+  async function assertReadable(filePath, kind = "document") {
     const resolved = normalize(filePath);
     const real = await realExisting(resolved);
     if (documents.has(resolved) || documents.has(real)) return real;
-    const roots = await allowedReadRoots();
-    if (roots.some((root) => isInside(root, real))) return real;
+    if (isInside(path.resolve(userRoot), real) && kind === "app") return real;
+
+    const ext = path.extname(real).toLowerCase();
+    const allowedExt = kind === "image" ? IMAGE_EXT.has(ext) : kind === "include" ? INCLUDE_EXT.has(ext) : false;
+    if (allowedExt) {
+      const roots = await documentRoots();
+      if (roots.some((root) => isInside(root, real))) return real;
+    }
     throw new Error("拒绝读取未授权的路径");
   }
 
@@ -116,4 +123,4 @@ function createFileAccess({ userRoot }) {
   };
 }
 
-module.exports = { createFileAccess, IMAGE_EXT };
+module.exports = { createFileAccess, IMAGE_EXT, INCLUDE_EXT };

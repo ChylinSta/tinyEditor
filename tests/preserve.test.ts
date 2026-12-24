@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractBodyInner, neutralizeHtmlForEditing, replaceBodyInnerPreserving, restoreHtmlAfterEditing } from "../src/html-preserve";
+import { extractBodyInner, neutralizeHtmlForEditing, preserveUnchangedBlocks, replaceBodyInnerPreserving, restoreHtmlAfterEditing } from "../src/html-preserve";
 import { findRemoteIncludes, resolveLocalInclude } from "../src/plantuml-includes";
 
 const SAMPLE = `<!DOCTYPE html>
@@ -43,6 +43,25 @@ describe("html preserve", () => {
     expect(restored).toContain('type="application/json"');
     expect(restored).not.toContain("tinyeditor-inert");
     expect(restored).not.toContain("data-tinyeditor-orig-type");
+  });
+
+  it("keeps untouched HTML blocks when another block is edited", () => {
+    const original = "\n  <h1>标题</h1>\n  <p>原文</p>\n  <pre><code>keep  me</code></pre>\n";
+    const edited = "<h1>标题</h1><p>已编辑</p><pre><code>keep  me</code></pre>";
+    const preserved = preserveUnchangedBlocks(original, edited);
+    expect(preserved).toContain("<p>已编辑</p>");
+    expect(preserved).toContain("<h1>标题</h1>");
+    expect(preserved).toContain("\n  <pre><code>keep  me</code></pre>");
+    expect(preserved).not.toContain("<p>原文</p>");
+  });
+
+  it("keeps an untouched code block when the browser escapes arrows", () => {
+    const original = "<p>原文</p>\n<pre><code>graph TD; A-->B;</code></pre>";
+    const edited = "<p>已编辑</p><pre><code>graph TD; A--&gt;B;</code></pre>";
+    const preserved = preserveUnchangedBlocks(original, edited);
+    expect(preserved).toContain("<p>已编辑</p>");
+    expect(preserved).toContain("<pre><code>graph TD; A-->B;</code></pre>");
+    expect(preserved).not.toContain("--&gt;");
   });
 
   it("replaces only the body and keeps the original head markup", () => {

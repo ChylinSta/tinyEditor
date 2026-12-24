@@ -117,6 +117,13 @@ export function createBrowserHost(): DesktopHost {
   };
 }
 
+let capturedHost: DesktopHost | null = null;
+
+export function captureHost(): DesktopHost {
+  capturedHost = window.tinyeditor ?? createBrowserHost();
+  return capturedHost;
+}
+
 export function getHost(): DesktopHost {
-  return window.tinyeditor ?? createBrowserHost();
+  return capturedHost ?? window.tinyeditor ?? createBrowserHost();
 }

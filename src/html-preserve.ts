@@ -60,6 +60,79 @@ export function htmlEditingView(source: string): string {
   return neutralizeHtmlForEditing(source);
 }
 
+export function preserveUnchangedBlocks(originalBody: string, editedBody: string): string {
+  const original = splitTopLevel(originalBody);
+  const edited = splitTopLevel(editedBody);
+  if (!original.length || !edited.length) return editedBody;
+
+  const used = new Set<number>();
+  return edited
+    .map((chunk) => {
+      const normalized = normalizeMarkup(chunk);
+      const exact = original.findIndex((item, index) => !used.has(index) && normalizeMarkup(item) === normalized);
+      if (exact !== -1) {
+        used.add(exact);
+        return original[exact] ?? chunk;
+      }
+      const signature = blockSignature(chunk);
+      const similar = original.findIndex((item, index) => !used.has(index) && blockSignature(item) === signature);
+      if (similar !== -1) {
+        used.add(similar);
+        return original[similar] ?? chunk;
+      }
+      return chunk;
+    })
+    .join("");
+}
+
+function splitTopLevel(html: string): string[] {
+  const chunks: string[] = [];
+  const pattern = /<!--[\s\S]*?-->|<\/?([a-zA-Z][\w:-]*)\b[^>]*>|[^<]+/g;
+  let depth = 0;
+  let start = 0;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(html))) {
+    const token = match[0];
+    if (token.startsWith("<!--") || (!token.startsWith("</") && !token.startsWith("<"))) {
+      if (depth === 0 && pattern.lastIndex === html.length) {
+        chunks.push(html.slice(start));
+        start = html.length;
+      }
+      continue;
+    }
+    const closing = token.startsWith("</");
+    const selfClosing = /\/>$/.test(token) || /^<(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)\b/i.test(token);
+    if (closing) depth = Math.max(0, depth - 1);
+    else if (!selfClosing) depth += 1;
+    if (depth === 0) {
+      chunks.push(html.slice(start, pattern.lastIndex));
+      start = pattern.lastIndex;
+    }
+  }
+  if (start < html.length) chunks.push(html.slice(start));
+  return chunks.filter((chunk) => chunk.length > 0);
+}
+
+function normalizeMarkup(value: string): string {
+  return decodeMarkup(value).replace(/\s+/g, " ").trim();
+}
+
+function blockSignature(value: string): string {
+  const tags = [...value.matchAll(/<\/?([a-zA-Z][\w:-]*)\b/g)].map((match) => match[1]?.toLowerCase() ?? "");
+  const text = decodeMarkup(value.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+  return `${tags.join("/")}|${text}`;
+}
+
+function decodeMarkup(value: string): string {
+  return value
+    .replaceAll("&nbsp;", " ")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&#39;", "'")
+    .replaceAll("&amp;", "&");
+}
+
 export function eventAttributeName(name: string): boolean {
   return EVENT_ATTR.test(name);
 }

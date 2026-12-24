@@ -1,11 +1,12 @@
 import { defaultConfig, mergeConfig, parseConfig, type AppConfig } from "./config";
-import { getHost, type InstalledPlugin } from "./host";
+import { captureHost, type InstalledPlugin } from "./host";
 import { Context, loadPluginTree, type Plugin, type PluginEntry } from "./kernel";
+import { restrictUserPlugin } from "./plugin-access";
 import { builtinPlugins } from "./plugins";
 
 export async function bootApp(): Promise<Context> {
   const ctx = new Context();
-  const host = getHost();
+  const host = captureHost();
   const overlayText = await host.readUserConfig();
   const config = mergeConfig(defaultConfig(), overlayText ? parseConfig(overlayText) : {});
   ctx.provide("config", config);
@@ -43,7 +44,7 @@ async function loadUserPlugins(plugins: InstalledPlugin[]): Promise<Map<string, 
       const mod = (await import(/* @vite-ignore */ url)) as { default?: Plugin; apply?: Plugin["apply"]; name?: string; inject?: string[] };
       URL.revokeObjectURL(url);
       const plugin = mod.default ?? (mod.apply ? { name: mod.name || info.id, inject: mod.inject, apply: mod.apply } : null);
-      if (plugin) map.set(info.id, plugin);
+      if (plugin) map.set(info.id, restrictUserPlugin(plugin));
     } catch (error) {
       console.error("加载用户插件失败", info.id, error);
     }

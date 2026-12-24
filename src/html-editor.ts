@@ -1,4 +1,4 @@
-import { extractBodyInner, htmlEditingView, replaceBodyInnerPreserving, restoreHtmlAfterEditing } from "./html-preserve";
+import { extractBodyInner, htmlEditingView, preserveUnchangedBlocks, replaceBodyInnerPreserving, restoreHtmlAfterEditing } from "./html-preserve";
 import { stripEditorChrome } from "./sanitize";
 
 const CHROME_STYLE = `
@@ -41,9 +41,10 @@ export class HtmlEditor {
     if (originalBody !== null && normalizeHtml(restoredBody) === normalizeHtml(originalBody)) {
       return this.original;
     }
-    const next = replaceBodyInnerPreserving(this.original, restoredBody);
+    const preservedBody = originalBody === null ? restoredBody : preserveUnchangedBlocks(originalBody, restoredBody);
+    const next = replaceBodyInnerPreserving(this.original, preservedBody);
     this.original = next;
-    this.baselineBody = restoredBody;
+    this.baselineBody = preservedBody;
     return next;
   }
 

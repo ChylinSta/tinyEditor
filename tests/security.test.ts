@@ -135,10 +135,16 @@ describe("ipc file access", () => {
     expect(access.canOpen(secret)).toBe(false);
 
     access.grantDocument(note);
-    await expect(access.assertReadable(note)).resolves.toBe(await real(note));
-    await expect(access.assertReadable(asset)).resolves.toBe(await real(asset));
+    await expect(access.assertReadable(note, "include")).resolves.toBe(await real(note));
+    await expect(access.assertReadable(asset, "image")).resolves.toBe(await real(asset));
     await expect(access.assertWritable(note)).resolves.toBe(path.resolve(note));
-    await expect(access.assertReadable(secret)).rejects.toThrow(/未授权/);
+    await expect(access.assertReadable(secret, "include")).rejects.toThrow(/未授权/);
+    const sibling = path.join(docs, "secret.txt");
+    await writeFile(sibling, "beside");
+    await expect(access.assertReadable(sibling, "include")).rejects.toThrow(/未授权/);
+    const include = path.join(docs, "common.puml");
+    await writeFile(include, "@startuml\n@enduml");
+    await expect(access.assertReadable(include, "include")).resolves.toBe(await real(include));
     await expect(access.assertWritable(path.join(docs, "other.md"))).rejects.toThrow(/未授权/);
     expect(access.canOpen(note)).toBe(true);
   });
@@ -158,7 +164,7 @@ describe("ipc file access", () => {
 
     const access = createFileAccess({ userRoot });
     access.grantDocument(note);
-    await expect(access.assertReadable(link)).rejects.toThrow(/未授权/);
+    await expect(access.assertReadable(link, "include")).rejects.toThrow(/未授权/);
     expect(await readFile(secret, "utf8")).toBe("secret");
   });
 });

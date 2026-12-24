@@ -67,8 +67,19 @@ async function ensureUserDirs() {
 }
 
 function isAppUrl(url) {
-  if (isDev) return url.startsWith("http://127.0.0.1:5173");
-  return url.startsWith("file:");
+  try {
+    const parsed = new URL(url);
+    if (isDev) return parsed.origin === "http://127.0.0.1:5173";
+    return parsed.protocol === "file:";
+  } catch {
+    return false;
+  }
+}
+
+function assertTrustedSender(event) {
+  if (!mainWindow || event.sender !== mainWindow.webContents) {
+    throw new Error("拒绝来自未知页面的请求");
+  }
 }
 
 function isLocalUrl(url) {
@@ -119,7 +130,7 @@ function createWindow() {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       webSecurity: true,
       allowRunningInsecureContent: false,
     },
@@ -193,7 +204,14 @@ function buildMenu() {
 }
 
 function registerIpc() {
-  ipcMain.handle("dialog:open", async () => {
+  const handle = (channel, listener) => {
+    ipcMain.handle(channel, async (event, ...args) => {
+      assertTrustedSender(event);
+      return listener(event, ...args);
+    });
+  };
+
+  handle("dialog:open", async () => {
     const result = await dialog.showOpenDialog(mainWindow, {
       title: "打开文件",
       properties: ["openFile"],
@@ -206,7 +224,7 @@ function registerIpc() {
     return readDocument(result.filePaths[0]);
   });
 
-  ipcMain.handle("dialog:save", async (_event, defaultName) => {
+  handle("dialog:save", async (_event, defaultName) => {
     const result = await dialog.showSaveDialog(mainWindow, {
       title: "保存文件",
       defaultPath: defaultName,
@@ -220,27 +238,30 @@ function registerIpc() {
     return result.filePath;
   });
 
-  ipcMain.handle("fs:read", async (_event, filePath) => {
-    const allowed = await fileAccess.assertReadable(filePath);
+  handle("fs:read", async (_event, filePath) => {
+    if (typeof filePath !== "string") throw new Error("无效的文件路径");
+    const allowed = await fileAccess.assertReadable(filePath, "include");
     return fs.readFile(allowed, "utf8");
   });
-  ipcMain.handle("fs:write", async (_event, filePath, content) => {
+  handle("fs:write", async (_event, filePath, content) => {
+    if (typeof filePath !== "string" || typeof content !== "string") throw new Error("无效的写入请求");
     const allowed = await fileAccess.assertWritable(filePath);
     await fs.writeFile(allowed, content, "utf8");
   });
-  ipcMain.handle("fs:readBinary", async (_event, filePath) => {
+  handle("fs:readBinary", async (_event, filePath) => {
+    if (typeof filePath !== "string") throw new Error("无效的文件路径");
     fileAccess.assertImagePath(filePath);
-    const allowed = await fileAccess.assertReadable(filePath);
+    const allowed = await fileAccess.assertReadable(filePath, "image");
     const buffer = await fs.readFile(allowed);
     const ext = path.extname(allowed).toLowerCase();
     const mime = ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : ext === ".gif" ? "image/gif" : ext === ".webp" ? "image/webp" : ext === ".svg" ? "image/svg+xml" : ext === ".bmp" ? "image/bmp" : ext === ".ico" ? "image/x-icon" : "image/png";
     return `data:${mime};base64,${buffer.toString("base64")}`;
   });
-  ipcMain.handle("fs:openPath", async (_event, filePath) => {
+  handle("fs:openPath", async (_event, filePath) => {
     if (!fileAccess.canOpen(filePath)) throw new Error("拒绝打开未授权的路径");
     return readDocument(filePath);
   });
-  ipcMain.handle("fs:writeAsset", async (_event, docPath, fileName, dataUrl, mode) => {
+  handle("fs:writeAsset", async (_event, docPath, fileName, dataUrl, mode) => {
     if (typeof dataUrl !== "string" || !/^data:image\/[a-zA-Z0-9.+-]+;base64,/.test(dataUrl)) {
       throw new Error("只能写入图片数据");
     }
@@ -257,8 +278,8 @@ function registerIpc() {
     if (untitled) return pathToFileURL(target).href;
     return path.relative(baseDir, target).split(path.sep).join("/");
   });
-  ipcMain.handle("recent:list", async () => readRecent());
-  ipcMain.handle("recent:add", async (_event, filePath) => {
+  handle("recent:list", async () => readRecent());
+  handle("recent:add", async (_event, filePath) => {
     if (!fileAccess.canOpen(filePath) && !fileAccess.documents.has(path.resolve(filePath))) {
       throw new Error("拒绝记录未授权的路径");
     }
@@ -268,19 +289,19 @@ function registerIpc() {
     await writeRecent(list);
     return list.slice(0, 12);
   });
-  ipcMain.handle("config:read", async () => {
+  handle("config:read", async () => {
     try {
       return await fs.readFile(configPath(), "utf8");
     } catch {
       return "";
     }
   });
-  ipcMain.handle("config:write", async (_event, text) => {
+  handle("config:write", async (_event, text) => {
     await fs.writeFile(configPath(), text, "utf8");
   });
-  ipcMain.handle("plugins:list", async () => readPluginDir(pluginsDir(), true));
-  ipcMain.handle("plugins:catalog", async () => readPluginDir(catalogDir(), false));
-  ipcMain.handle("plugins:installFolder", async () => {
+  handle("plugins:list", async () => readPluginDir(pluginsDir(), true));
+  handle("plugins:catalog", async () => readPluginDir(catalogDir(), false));
+  handle("plugins:installFolder", async () => {
     const result = await dialog.showOpenDialog(mainWindow, {
       title: "选择插件文件夹",
       properties: ["openDirectory"],
@@ -288,7 +309,7 @@ function registerIpc() {
     if (result.canceled || !result.filePaths[0]) return null;
     return installPluginDirectory(result.filePaths[0]);
   });
-  ipcMain.handle("plugins:installPackage", async () => {
+  handle("plugins:installPackage", async () => {
     const result = await dialog.showOpenDialog(mainWindow, {
       title: "选择插件包",
       properties: ["openFile"],
@@ -297,19 +318,19 @@ function registerIpc() {
     if (result.canceled || !result.filePaths[0]) return null;
     return installPluginPackage(result.filePaths[0]);
   });
-  ipcMain.handle("plugins:installCatalog", async (_event, id) => {
+  handle("plugins:installCatalog", async (_event, id) => {
     const safeId = assertPluginId(id);
     const source = assertInside(catalogDir(), path.join(catalogDir(), safeId), "内置插件路径无效");
     if (!fsSync.existsSync(source)) throw new Error(`找不到内置插件: ${safeId}`);
     return installPluginDirectory(source);
   });
-  ipcMain.handle("plugins:uninstall", async (_event, id) => {
+  handle("plugins:uninstall", async (_event, id) => {
     await fs.rm(pluginTarget(pluginsDir(), id), { recursive: true, force: true });
   });
-  ipcMain.handle("window:title", async (_event, title) => {
-    mainWindow?.setTitle(title);
+  handle("window:title", async (_event, title) => {
+    if (typeof title === "string") mainWindow?.setTitle(title.slice(0, 200));
   });
-  ipcMain.handle("app:pendingFile", async () => {
+  handle("app:pendingFile", async () => {
     const path = pendingOpenPath;
     pendingOpenPath = null;
     return path;
@@ -417,6 +438,9 @@ app.whenReady().then(async () => {
     if (item?.path) fileAccess.grantRecent(item.path);
   }
   installNetworkGuard();
+  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+    callback(false);
+  });
   registerIpc();
   buildMenu();
   createWindow();

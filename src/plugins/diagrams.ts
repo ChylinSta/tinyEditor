@@ -47,9 +47,13 @@ export const diagramsPlugin: Plugin = {
 
     const schedule = () => {
       window.clearTimeout(timer);
+      const size =
+        workspace.format === "html"
+          ? (html()?.editor?.getBodyText().length ?? 0)
+          : (markdown()?.editor?.getText().length ?? 0);
       timer = window.setTimeout(() => {
         void service.renderAll();
-      }, 180);
+      }, size > 80000 ? 420 : 180);
     };
 
     ctx.on("document/change", schedule);
