@@ -18,6 +18,7 @@ export class HtmlEditor {
     this.iframe = iframe;
     this.onUpdate = onUpdate;
     this.iframe.setAttribute("sandbox", "allow-same-origin");
+    this.iframe.setAttribute("referrerpolicy", "no-referrer");
     this.iframe.addEventListener("load", () => this.handleLoad());
   }
 
@@ -30,8 +31,9 @@ export class HtmlEditor {
   getDocumentHtml(): string {
     const doc = this.doc();
     if (!doc) return this.original;
-    stripEditorChrome(doc);
-    const restoredBody = restoreHtmlAfterEditing(doc.body.innerHTML);
+    const snapshot = doc.body.cloneNode(true) as HTMLElement;
+    stripEditorChrome(snapshot);
+    const restoredBody = restoreHtmlAfterEditing(snapshot.innerHTML);
     if (normalizeHtml(restoredBody) === normalizeHtml(this.baselineBody)) {
       return this.original;
     }
@@ -101,7 +103,12 @@ export class HtmlEditor {
     doc.body.contentEditable = "true";
     doc.body.spellcheck = true;
     doc.addEventListener("input", () => this.onUpdate());
-    doc.addEventListener("keyup", () => this.onUpdate());
+    doc.addEventListener("compositionend", () => this.onUpdate());
+    doc.addEventListener("click", (event) => {
+      const target = event.target as Element | null;
+      const link = target?.closest?.("a");
+      if (link) event.preventDefault();
+    });
     this.baselineBody = restoreHtmlAfterEditing(doc.body.innerHTML);
     if (this.pending !== null) this.pending = null;
   }

@@ -1,4 +1,5 @@
 import { findRemoteIncludes, resolveLocalInclude } from "./plantuml-includes";
+import { sanitizeSvg } from "./sanitize";
 
 const cache = new Map<string, string>();
 let mermaidReady: Promise<typeof import("mermaid")> | null = null;
@@ -13,8 +14,9 @@ export async function renderMermaid(code: string): Promise<string> {
   mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "neutral" });
   const id = `mmd-${Math.random().toString(36).slice(2)}`;
   const { svg } = await mermaid.render(id, code);
-  cache.set(key, svg);
-  return svg;
+  const safe = sanitizeSvg(svg);
+  cache.set(key, safe);
+  return safe;
 }
 
 export interface PlantumlRenderOptions {
@@ -39,8 +41,9 @@ export async function renderPlantuml(code: string, options: PlantumlRenderOption
       (message: string) => reject(new Error(message || "PlantUML 渲染失败")),
     );
   });
-  cache.set(key, svg);
-  return svg;
+  const safe = sanitizeSvg(svg);
+  cache.set(key, safe);
+  return safe;
 }
 
 export function normalizePlantuml(code: string): string {

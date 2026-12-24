@@ -138,6 +138,7 @@ export const diagramsPlugin: Plugin = {
         preview = pre.ownerDocument.createElement("div");
         preview.className = "te-diagram";
         preview.contentEditable = "false";
+        preview.setAttribute("data-tinyeditor-chrome", "1");
         pre.insertAdjacentElement("afterend", preview);
       }
       const stamp = `${language}:${code}`;

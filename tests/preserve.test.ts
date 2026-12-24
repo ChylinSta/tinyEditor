@@ -29,6 +29,22 @@ describe("html preserve", () => {
     expect(restored).toContain("<script>window.__fromBody = true;</script>");
   });
 
+  it("keeps script type, src, and other attributes through neutralize and restore", () => {
+    const source = `<script type="module" src="app.js" defer></script><script type='application/json' id="data">{"ok":true}</script>`;
+    const neutralized = neutralizeHtmlForEditing(source);
+    expect(neutralized).toContain('type="application/x-tinyeditor-inert"');
+    expect(neutralized).toContain('data-tinyeditor-orig-type="module"');
+    expect(neutralized).toContain('src="app.js"');
+    expect(neutralized).toContain("defer");
+    const restored = restoreHtmlAfterEditing(neutralized);
+    expect(restored).toContain('type="module"');
+    expect(restored).toContain('src="app.js"');
+    expect(restored).toContain("defer");
+    expect(restored).toContain('type="application/json"');
+    expect(restored).not.toContain("tinyeditor-inert");
+    expect(restored).not.toContain("data-tinyeditor-orig-type");
+  });
+
   it("replaces only the body and keeps the original head markup", () => {
     const next = replaceBodyInnerPreserving(SAMPLE, "\n  <p>已编辑</p>\n  ");
     expect(next).toContain("<script>window.__fromHead = true;</script>");

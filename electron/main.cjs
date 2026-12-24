@@ -6,12 +6,21 @@ const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { promisify } = require("node:util");
+const { createFileAccess } = require("./file-access.cjs");
+const {
+  assertPluginId,
+  assertInside,
+  pluginTarget,
+  assertSafeZipEntry,
+  assertNoSymlinks,
+} = require("./security.cjs");
 
 const execFileAsync = promisify(execFile);
 
 const isDev = Boolean(process.env.TINYEDITOR_DEV);
 let mainWindow = null;
 let pendingOpenPath = process.argv.find((arg) => /\.(md|markdown|html|htm)$/i.test(arg)) || null;
+let fileAccess = null;
 
 function userRoot() {
   return path.join(app.getPath("userData"));
@@ -46,13 +55,20 @@ async function ensureUserDirs() {
   await fs.mkdir(pluginsDir(), { recursive: true });
   if (!fsSync.existsSync(pluginsReadyPath())) {
     for (const plugin of await readPluginDir(catalogDir())) {
-      const target = path.join(pluginsDir(), plugin.id);
+      const target = pluginTarget(pluginsDir(), plugin.id);
+      const source = assertInside(catalogDir(), path.join(catalogDir(), plugin.id), "内置插件路径无效");
       if (!fsSync.existsSync(target)) {
-        await fs.cp(path.join(catalogDir(), plugin.id), target, { recursive: true });
+        await assertNoSymlinks(source);
+        await fs.cp(source, target, { recursive: true });
       }
     }
     await fs.writeFile(pluginsReadyPath(), "1");
   }
+}
+
+function isAppUrl(url) {
+  if (isDev) return url.startsWith("http://127.0.0.1:5173");
+  return url.startsWith("file:");
 }
 
 function isLocalUrl(url) {
@@ -104,7 +120,17 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
     },
+  });
+
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (!isAppUrl(url)) event.preventDefault();
+  });
+  mainWindow.webContents.on("will-attach-webview", (event) => {
+    event.preventDefault();
   });
 
   if (isDev) {
@@ -189,35 +215,56 @@ function registerIpc() {
         { name: "HTML", extensions: ["html", "htm"] },
       ],
     });
-    return result.canceled ? null : result.filePath;
+    if (result.canceled || !result.filePath) return null;
+    fileAccess.grantDocument(result.filePath);
+    return result.filePath;
   });
 
-  ipcMain.handle("fs:read", async (_event, filePath) => fs.readFile(filePath, "utf8"));
+  ipcMain.handle("fs:read", async (_event, filePath) => {
+    const allowed = await fileAccess.assertReadable(filePath);
+    return fs.readFile(allowed, "utf8");
+  });
   ipcMain.handle("fs:write", async (_event, filePath, content) => {
-    await fs.writeFile(filePath, content, "utf8");
+    const allowed = await fileAccess.assertWritable(filePath);
+    await fs.writeFile(allowed, content, "utf8");
   });
   ipcMain.handle("fs:readBinary", async (_event, filePath) => {
-    const buffer = await fs.readFile(filePath);
-    const ext = path.extname(filePath).toLowerCase();
-    const mime = ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : ext === ".gif" ? "image/gif" : ext === ".webp" ? "image/webp" : ext === ".svg" ? "image/svg+xml" : "image/png";
+    fileAccess.assertImagePath(filePath);
+    const allowed = await fileAccess.assertReadable(filePath);
+    const buffer = await fs.readFile(allowed);
+    const ext = path.extname(allowed).toLowerCase();
+    const mime = ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : ext === ".gif" ? "image/gif" : ext === ".webp" ? "image/webp" : ext === ".svg" ? "image/svg+xml" : ext === ".bmp" ? "image/bmp" : ext === ".ico" ? "image/x-icon" : "image/png";
     return `data:${mime};base64,${buffer.toString("base64")}`;
   });
-  ipcMain.handle("fs:openPath", async (_event, filePath) => readDocument(filePath));
+  ipcMain.handle("fs:openPath", async (_event, filePath) => {
+    if (!fileAccess.canOpen(filePath)) throw new Error("拒绝打开未授权的路径");
+    return readDocument(filePath);
+  });
   ipcMain.handle("fs:writeAsset", async (_event, docPath, fileName, dataUrl, mode) => {
-    const safeName = fileName.replace(/[^\w.\-\u4e00-\u9fff]+/g, "_") || `image-${Date.now()}.png`;
-    const baseDir = docPath ? path.dirname(docPath) : path.join(userRoot(), "untitled-assets");
-    const folder = mode === "beside" ? baseDir : path.join(baseDir, "assets");
+    if (typeof dataUrl !== "string" || !/^data:image\/[a-zA-Z0-9.+-]+;base64,/.test(dataUrl)) {
+      throw new Error("只能写入图片数据");
+    }
+    const safeName = String(fileName || "").replace(/[^\w.\-\u4e00-\u9fff]+/g, "_") || `image-${Date.now()}.png`;
+    fileAccess.assertImagePath(safeName);
+    const { baseDir, folder, untitled } = await fileAccess.assertAssetTarget(docPath, mode);
     await fs.mkdir(folder, { recursive: true });
-    const target = uniquePath(folder, safeName);
+    const realFolder = await fs.realpath(folder);
+    assertInside(baseDir, realFolder, "资源目录超出文档目录");
+    const target = uniquePath(realFolder, safeName);
+    assertInside(realFolder, target, "资源路径超出文档目录");
     const base64 = dataUrl.split(",")[1] ?? "";
     await fs.writeFile(target, Buffer.from(base64, "base64"));
-    if (!docPath) return pathToFileURL(target).href;
+    if (untitled) return pathToFileURL(target).href;
     return path.relative(baseDir, target).split(path.sep).join("/");
   });
   ipcMain.handle("recent:list", async () => readRecent());
   ipcMain.handle("recent:add", async (_event, filePath) => {
-    const list = (await readRecent()).filter((item) => item.path !== filePath);
-    list.unshift({ path: filePath, name: path.basename(filePath), openedAt: Date.now() });
+    if (!fileAccess.canOpen(filePath) && !fileAccess.documents.has(path.resolve(filePath))) {
+      throw new Error("拒绝记录未授权的路径");
+    }
+    const resolved = fileAccess.grantDocument(filePath);
+    const list = (await readRecent()).filter((item) => item.path !== resolved);
+    list.unshift({ path: resolved, name: path.basename(resolved), openedAt: Date.now() });
     await writeRecent(list);
     return list.slice(0, 12);
   });
@@ -251,13 +298,13 @@ function registerIpc() {
     return installPluginPackage(result.filePaths[0]);
   });
   ipcMain.handle("plugins:installCatalog", async (_event, id) => {
-    const source = path.join(catalogDir(), id);
-    if (!fsSync.existsSync(source)) throw new Error(`找不到内置插件: ${id}`);
+    const safeId = assertPluginId(id);
+    const source = assertInside(catalogDir(), path.join(catalogDir(), safeId), "内置插件路径无效");
+    if (!fsSync.existsSync(source)) throw new Error(`找不到内置插件: ${safeId}`);
     return installPluginDirectory(source);
   });
   ipcMain.handle("plugins:uninstall", async (_event, id) => {
-    if (!/^[a-z0-9][a-z0-9._-]*$/i.test(id)) throw new Error("无效的插件 id");
-    await fs.rm(path.join(pluginsDir(), id), { recursive: true, force: true });
+    await fs.rm(pluginTarget(pluginsDir(), id), { recursive: true, force: true });
   });
   ipcMain.handle("window:title", async (_event, title) => {
     mainWindow?.setTitle(title);
@@ -274,9 +321,18 @@ async function readPluginDir(dir, includeSource) {
   const entries = await fs.readdir(dir, { withFileTypes: true });
   const plugins = [];
   for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const plugin = await readPlugin(path.join(dir, entry.name), entry.name, includeSource);
-    if (plugin) plugins.push(plugin);
+    if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
+    try {
+      assertPluginId(entry.name);
+    } catch {
+      continue;
+    }
+    try {
+      const plugin = await readPlugin(path.join(dir, entry.name), entry.name, includeSource);
+      if (plugin) plugins.push(plugin);
+    } catch {
+      // skip plugins with invalid ids or unreadable manifests
+    }
   }
   return plugins;
 }
@@ -288,7 +344,7 @@ async function readPlugin(dir, fallbackId, includeSource) {
   if (fsSync.existsSync(manifestPath)) {
     manifest = { ...manifest, ...JSON.parse(await fs.readFile(manifestPath, "utf8")) };
   }
-  const id = String(manifest.id || fallbackId);
+  const id = assertPluginId(String(manifest.id || fallbackId));
   if (!manifest.builtin && !fsSync.existsSync(sourcePath)) return null;
   return {
     id,
@@ -301,22 +357,30 @@ async function readPlugin(dir, fallbackId, includeSource) {
 }
 
 async function installPluginDirectory(sourceDir) {
+  const sourceStat = await fs.lstat(sourceDir);
+  if (sourceStat.isSymbolicLink()) throw new Error("插件目录不能是符号链接");
+  await assertNoSymlinks(sourceDir);
   const plugin = await readPlugin(sourceDir, path.basename(sourceDir), false);
   if (!plugin) throw new Error("插件目录需要 plugin.json，以及 builtin 或 index.js");
-  const target = path.join(pluginsDir(), plugin.id);
+  const target = pluginTarget(pluginsDir(), plugin.id);
   await fs.rm(target, { recursive: true, force: true });
   await fs.cp(sourceDir, target, { recursive: true });
   return plugin;
 }
 
 async function installPluginPackage(packagePath) {
+  const { stdout } = await execFileAsync("unzip", ["-Z1", packagePath]);
+  for (const entry of stdout.split(/\r?\n/)) {
+    if (entry) assertSafeZipEntry(entry);
+  }
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), "tinyeditor-plugin-"));
   try {
     await execFileAsync("unzip", ["-o", packagePath, "-d", temp]);
+    await assertNoSymlinks(temp);
     const rootManifest = path.join(temp, "plugin.json");
     if (fsSync.existsSync(rootManifest)) return installPluginDirectory(temp);
     const entries = await fs.readdir(temp, { withFileTypes: true });
-    const folders = entries.filter((entry) => entry.isDirectory());
+    const folders = entries.filter((entry) => entry.isDirectory() && !entry.isSymbolicLink());
     if (folders.length === 1) return installPluginDirectory(path.join(temp, folders[0].name));
     throw new Error("插件包里需要包含 plugin.json");
   } finally {
@@ -325,10 +389,11 @@ async function installPluginPackage(packagePath) {
 }
 
 async function readDocument(filePath) {
+  const resolved = fileAccess.grantDocument(filePath);
   return {
-    path: filePath,
-    name: path.basename(filePath),
-    content: await fs.readFile(filePath, "utf8"),
+    path: resolved,
+    name: path.basename(resolved),
+    content: await fs.readFile(resolved, "utf8"),
   };
 }
 
@@ -346,6 +411,11 @@ function uniquePath(folder, fileName) {
 
 app.whenReady().then(async () => {
   await ensureUserDirs();
+  fileAccess = createFileAccess({ userRoot: userRoot() });
+  if (pendingOpenPath) fileAccess.grantPending(pendingOpenPath);
+  for (const item of await readRecent()) {
+    if (item?.path) fileAccess.grantRecent(item.path);
+  }
   installNetworkGuard();
   registerIpc();
   buildMenu();
@@ -354,6 +424,7 @@ app.whenReady().then(async () => {
 
 app.on("open-file", (event, filePath) => {
   event.preventDefault();
+  fileAccess?.grantPending(filePath);
   if (mainWindow) mainWindow.webContents.send("file:open", filePath);
   else pendingOpenPath = filePath;
 });
