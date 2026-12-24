@@ -383,7 +383,7 @@ function skipRawTag(raw: string, index: number): number {
 
 function ensureEditableCaret(view: HTMLElement): void {
   if ((view.textContent ?? "").trim() || view.querySelector("br, img, hr")) return;
-  const host = (view.querySelector("div, p") as HTMLElement | null) ?? view;
+  const host = deepestEmptyHost(view);
   const br = document.createElement("br");
   br.setAttribute("data-te-caret", "true");
   host.appendChild(br);
@@ -435,7 +435,21 @@ function placeCaretAtOffset(view: HTMLElement, range: Range, offset: number): vo
   range.collapse(false);
 }
 
+function deepestEmptyHost(view: HTMLElement): HTMLElement {
+  const empty = [...view.querySelectorAll("div, p")].filter((node) => {
+    const element = node as HTMLElement;
+    return !(element.textContent ?? "").trim() && !element.querySelector("img, hr");
+  }) as HTMLElement[];
+  return empty.at(-1) ?? view;
+}
+
 function insertTextIntoEmptyHtml(raw: string, text: string): string {
+  const empty = [...raw.matchAll(/<([A-Za-z][\w:-]*)\b[^>]*>\s*<\/\1\s*>/g)];
+  const innermost = empty.at(-1);
+  if (innermost?.index !== undefined) {
+    const openEnd = raw.indexOf(">", innermost.index) + 1;
+    return `${raw.slice(0, openEnd)}${escapeHtml(text)}${raw.slice(openEnd)}`;
+  }
   const close = raw.match(/<\/[A-Za-z][\w:-]*>\s*$/);
   if (!close || close.index === undefined) return `${raw}${escapeHtml(text)}`;
   return `${raw.slice(0, close.index)}${escapeHtml(text)}${raw.slice(close.index)}`;

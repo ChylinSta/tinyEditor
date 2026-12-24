@@ -243,7 +243,8 @@ function typeIntoEmptyHtml(source: string, text: string): string {
   return editMarkdown(source, (editor) => {
     const view = editor.view.dom.querySelector(".te-html-render");
     if (!(view instanceof HTMLElement)) return;
-    const host = view.querySelector("div, p") ?? view;
+    const empty = [...view.querySelectorAll("div, p")].filter((node) => !(node.textContent ?? "").trim());
+    const host = empty.at(-1) ?? view.querySelector("div, p") ?? view;
     host.querySelector("br[data-te-caret]")?.remove();
     host.appendChild(document.createTextNode(text));
     view.dispatchEvent(new KeyboardEvent("keyup", { key: "t", bubbles: true }));
@@ -710,6 +711,8 @@ Hello <span class="x">world</span>
     ).toBe('Hello <span class="x">wORLD</span> EXTRA\n');
     expect(editMarkdown("<div></div>\n\n后一段\n", () => {})).toBe("<div></div>\n\n后一段\n");
     expect(typeIntoEmptyHtml("<div></div>\n\n后一段\n", "next")).toBe("<div>next</div>\n\n后一段\n");
+    expect(typeIntoEmptyHtml("<p></p>\n\n后一段\n", "next")).toBe("<p>next</p>\n\n后一段\n");
+    expect(typeIntoEmptyHtml("<div><p></p></div>\n\n后一段\n", "next")).toBe("<div><p>next</p></div>\n\n后一段\n");
 
     expect(
       editMarkdown("Hello a&nbsp;b\n", (editor) => {
