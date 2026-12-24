@@ -6,7 +6,8 @@ import type { CommandService, HtmlService, MarkdownService, UiService, Workspace
 import type { DocFormat, ViewMode } from "../types";
 import { WELCOME_MARKDOWN } from "../welcome";
 import { countWords } from "../export";
-import { preserveMarkdown } from "../markdown-preserve";
+import { hideMarkdownComments, preserveMarkdown } from "../markdown-preserve";
+import { marked } from "marked";
 
 export const workspacePlugin: Plugin = {
   name: "workspace",
@@ -21,6 +22,7 @@ export const workspacePlugin: Plugin = {
     let loading = false;
     let pristine = "";
     let baseline = "";
+    let loadedSerialized = "";
     const workspace: WorkspaceService = {
       format: "markdown",
       view: "wysiwyg",
@@ -36,7 +38,7 @@ export const workspacePlugin: Plugin = {
           return content;
         }
         const serialized = markdown()?.getMarkdown() ?? ui.source.value;
-        const content = preserveMarkdown(baseline, serialized);
+        const content = preserveMarkdown(baseline, serialized, loadedSerialized || serialized);
         ctx.emit("document/after-serialize");
         return content;
       },
@@ -53,6 +55,7 @@ export const workspacePlugin: Plugin = {
         workspace.dirty = false;
         pristine = content;
         baseline = content;
+        loadedSerialized = "";
         ui.source.value = content;
         showWysiwyg(content);
         refreshChrome();
@@ -169,7 +172,7 @@ export const workspacePlugin: Plugin = {
         if (format === workspace.format) return;
         const content = workspace.getContent();
         if (workspace.format === "markdown" && format === "html") {
-          const body = markdown()?.editor ? markdown()?.getHtml() ?? content : content;
+          const body = markdown()?.editor ? String(marked.parse(content, { async: false })) : content;
           await workspace.load({
             content: createEmptyHtmlDocument().replace("<h1>未命名文档</h1>\n<p>在此直接编辑页面内容。</p>", body),
             format,
@@ -209,7 +212,8 @@ export const workspacePlugin: Plugin = {
         void html()?.editor?.whenReady().then(() => refreshChrome());
       } else {
         html()?.unmount();
-        markdown()?.mount(content);
+        markdown()?.mount(hideMarkdownComments(content));
+        loadedSerialized = markdown()?.getMarkdown() ?? content;
       }
     }
 

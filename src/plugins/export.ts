@@ -1,4 +1,5 @@
 import { markdownHtmlDocument } from "../export";
+import { marked } from "marked";
 import type { DesktopHost } from "../host";
 import type { Plugin } from "../kernel";
 import type { CommandService, MarkdownService, UiService, WorkspaceService } from "../services";
@@ -23,7 +24,10 @@ export const exportPlugin: Plugin = {
         ui.toast("未安装 Markdown 插件，无法导出");
         return;
       }
-      const html = markdownHtmlDocument(workspace.fileName.replace(/\.md$/i, ""), editor.getHtml());
+      const html = markdownHtmlDocument(
+        workspace.fileName.replace(/\.md$/i, ""),
+        String(marked.parse(workspace.getContent(), { async: false })),
+      );
       const target = await host.saveDialog(workspace.fileName.replace(/\.md$/i, ".html"));
       if (!target) return;
       await host.writeFile(target, html);
