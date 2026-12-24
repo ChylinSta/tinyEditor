@@ -10,6 +10,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { common, createLowlight } from "lowlight";
 import { MarkdownBlockMeta, stampMarkdownBlocks } from "./markdown-block-meta";
 import { extractMarkdownSidecar } from "./markdown-sidecar";
+import { InlineHtmlMark } from "./inline-html-mark";
 import { RawHtmlBlock } from "./raw-html-block";
 
 const lowlight = createLowlight(common);
@@ -50,6 +51,7 @@ export function createMarkdownEditor(
       }),
       MarkdownBlockMeta,
       RawHtmlBlock,
+      InlineHtmlMark,
       ...extraExtensions,
     ],
     content: extractMarkdownSidecar(content).body,

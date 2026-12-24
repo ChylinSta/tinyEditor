@@ -105,7 +105,8 @@ export function serializePreservedMarkdown(editor: Editor): string {
       parts.push(original);
       return;
     }
-    parts.push(original ? preserveEditedBlock(original, serialized) : decodeCommentEntities(serialized));
+    const preserved = original ? preserveEditedBlock(original, serialized) : decodeCommentEntities(serialized);
+    parts.push(restoreLiteralTags(node.textContent, preserved));
   });
   const body = parts.filter((part) => part.length > 0).join("\n\n");
   const serialized = body ? `${body}\n` : "";
@@ -128,8 +129,15 @@ function topLevelNodes(editor: Editor): Array<{ node: ProseMirrorNode; pos: numb
   return nodes;
 }
 
+function restoreLiteralTags(text: string, markdown: string): string {
+  return markdown.replace(/&lt;([A-Za-z][\w:-]*)\b[^&]*&gt;/g, (escaped) => {
+    const raw = escaped.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"');
+    return text.includes(raw) ? raw : escaped;
+  });
+}
+
 function serializeNode(editor: Editor, node: ProseMirrorNode): string {
-  if (node.type.name === "rawHtmlBlock") return node.textContent || String(node.attrs.raw ?? "");
+  if (node.type.name === "rawHtmlBlock") return String(node.attrs.raw ?? "");
   const manager = editor.storage.markdown?.manager as
     | { renderNodeToMarkdown(node: unknown, parent?: unknown): string }
     | undefined;

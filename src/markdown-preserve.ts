@@ -38,9 +38,15 @@ export function preserveEditedBlock(original: string, edited: string): string {
   if (commentSignature(original) !== commentSignature(next)) {
     return next;
   }
-  if (/<[a-zA-Z!/?]/.test(original)) {
+  if (/<[a-zA-Z!/?]/.test(original) && !/<[a-zA-Z!/?]/.test(next)) {
     const restored = reapplyInlineHtml(original, next);
-    if (isWellFormedInline(restored) && visibleText(restored) === visibleText(next)) next = restored;
+    if (
+      isWellFormedInline(restored) &&
+      visibleText(restored) === visibleText(next) &&
+      !/\*\*|__|~~|\[[^\]]+\]\(/.test(restored)
+    ) {
+      next = restored;
+    }
   }
   return next;
 }
@@ -237,17 +243,23 @@ export function splitMarkdownBlocks(source: string): string[] {
   const normalized = source.replace(/\r\n/g, "\n");
   const blocks: string[] = [];
   let rest = normalized;
+  let fence = "";
   while (rest.length) {
-    const html = readRawHtmlBlock(rest);
+    const line = rest.split("\n", 1)[0] ?? "";
+    const fenceMatch = line.match(/^(`{3,}|~{3,})/);
+    if (!fence && fenceMatch) fence = fenceMatch[1] ?? "```";
+    else if (fence && line.startsWith(fence)) fence = "";
+    const allowType7 = blocks.length === 0 || normalized.slice(0, normalized.length - rest.length).endsWith("\n\n");
+    const html = fence ? null : readRawHtmlBlock(rest, allowType7);
     if (html) {
       blocks.push(html.replace(/^\n+|\n+$/g, ""));
       rest = rest.slice(html.length).replace(/^\n+/, "");
       continue;
     }
-    const nextHtml = rest.search(/\n {0,3}<\/?[A-Za-z][\w:-]*\b/);
-    const chunk = nextHtml === -1 ? rest : rest.slice(0, nextHtml + 1);
+    const nextBreak = fence ? -1 : rest.slice(1).search(/\n {0,3}<(?:!--|\?|!|\/?[A-Za-z])/);
+    const chunk = nextBreak === -1 ? rest : rest.slice(0, nextBreak + 2);
     blocks.push(...splitMarkedBlocks(chunk));
-    rest = nextHtml === -1 ? "" : rest.slice(nextHtml + 1);
+    rest = nextBreak === -1 ? "" : rest.slice(nextBreak + 2);
   }
   return blocks.filter(Boolean);
 }

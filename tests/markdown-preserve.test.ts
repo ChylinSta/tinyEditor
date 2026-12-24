@@ -169,14 +169,46 @@ Hello world
 });
 
 function replaceText(editor: ReturnType<typeof createMarkdownEditor>, search: string, replacement: string): void {
+  let found = false;
+  editor.state.doc.descendants((node, pos) => {
+    if (found || node.type.name !== "rawHtmlBlock") return;
+    const raw = String(node.attrs.raw ?? "");
+    const index = raw.indexOf(search);
+    if (index === -1) return;
+    found = true;
+    editor.view.dispatch(
+      editor.state.tr.setNodeMarkup(pos, undefined, {
+        ...node.attrs,
+        raw: `${raw.slice(0, index)}${replacement}${raw.slice(index + search.length)}`,
+      }),
+    );
+  });
+  if (found) return;
   let from = -1;
   editor.state.doc.descendants((node, pos) => {
     if (!node.isText || !node.text || from !== -1) return;
     const index = node.text.indexOf(search);
     if (index !== -1) from = pos + index;
   });
-  if (from === -1) return;
-  editor.view.dispatch(editor.state.tr.insertText(replacement, from, from + search.length));
+  if (from !== -1) {
+    editor.view.dispatch(editor.state.tr.insertText(replacement, from, from + search.length));
+    return;
+  }
+  const text = editor.state.doc.textBetween(0, editor.state.doc.content.size, "", "");
+  const index = text.indexOf(search);
+  if (index === -1) return;
+  let seen = 0;
+  let startPos = -1;
+  let endPos = -1;
+  editor.state.doc.descendants((node, pos) => {
+    if (!node.isText || !node.text || endPos !== -1) return;
+    const nodeStart = seen;
+    seen += node.text.length;
+    if (startPos === -1 && index < seen) startPos = pos + (index - nodeStart);
+    if (startPos !== -1 && index + search.length <= seen) endPos = pos + (index + search.length - nodeStart);
+  });
+  if (startPos === -1 || endPos === -1) return;
+  editor.view.dispatch(editor.state.tr.insertText(replacement, startPos, endPos));
 }
 
 function editMarkdown(source: string, edit: (editor: ReturnType<typeof createMarkdownEditor>) => void): string {
@@ -406,6 +438,63 @@ Hello <span class="x">world</span>
     expect(saved).toContain("[docs]: https://example.com");
     editor.destroy();
     host.remove();
+  });
+
+  it("preserves unclosed comments, directives, and CommonMark HTML blocks", () => {
+    const comment = editMarkdown("<!-- keep\n\n后一段\n", () => {});
+    expect(comment).toContain("<!-- keep");
+    expect(comment).toContain("后一段");
+
+    const pi = editMarkdown("<?php echo 1; ?>\n\n后一段\n", (editor) => {
+      replaceText(editor, "后一段", "后一段改");
+    });
+    expect(pi).toContain("<?php echo 1; ?>");
+    expect(pi).toContain("后一段改");
+
+    const auto = editMarkdown("<https://example.com>\n", () => {});
+    expect(auto).toContain("<https://example.com>");
+
+    const body = editMarkdown('<div class="note">\n\n这是正文段落。\n\n</div>\n', (editor) => {
+      replaceText(editor, "这是正文段落。", "正文已改");
+    });
+    expect(body).toContain('<div class="note">');
+    expect(body).toContain("正文已改");
+    expect(body).toContain("</div>");
+
+    const custom = editMarkdown("Hello\n<custom-tag>\n后一段\n", () => {});
+    expect(custom).toContain("<custom-tag>");
+    expect(custom).toContain("Hello");
+    expect(custom).toContain("后一段");
+
+    const front = editMarkdown("---\ntitle: x\n---\n\nHello\n", (editor) => {
+      replaceText(editor, "Hello", "HelloX");
+    });
+    expect(front).toContain("---\ntitle: x\n---\n\nHelloX");
+  });
+
+  it("does not restore a cleared raw HTML block or corrupt HTML emphasis and links", () => {
+    const cleared = editMarkdown("<div>\nhello\n\nworld\n</div>\n\n后一段\n", (editor) => {
+      editor.state.doc.descendants((node, pos) => {
+        if (node.type.name !== "rawHtmlBlock") return;
+        editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, raw: "" }));
+      });
+    });
+    expect(cleared).not.toContain("<div>");
+    expect(cleared).toContain("后一段");
+
+    const bold = editMarkdown("Hello <b>world</b> extra\n", (editor) => {
+      replaceText(editor, "world", "WORLD");
+    });
+    expect(bold).toContain("<b>WORLD</b>");
+    expect(bold).not.toContain("**WORLD**");
+
+    const link = editMarkdown('Hello <a href="https://x.test">world</a> extra\n', (editor) => {
+      replaceText(editor, "world extra", "WORLD EXTRA");
+    });
+    expect(link).toContain("WORLD");
+    expect(link).toContain("EXTRA");
+    expect(link).not.toContain("[WORLD");
+    expect(visibleOf(link)).toContain("Hello WORLD EXTRA");
   });
 
   it("never drops the visible text the user typed", () => {

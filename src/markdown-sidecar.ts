@@ -44,7 +44,10 @@ export function attachMarkdownSidecar(body: string, sidecar: MarkdownSidecar | u
   const missing = sidecar.definitions.filter((definition) => !restored.includes(definition));
   const withDefinitions = missing.length ? `${restored.replace(/\n*$/, "\n")}\n${missing.join("\n")}\n` : restored;
   if (!sidecar.frontMatter) return withDefinitions;
-  return `${sidecar.frontMatter}${withDefinitions.replace(/^\n+/, "")}`;
+  const bodyText = sidecar.frontMatter.endsWith("\n\n")
+    ? withDefinitions.replace(/^\n+/, "")
+    : withDefinitions.replace(/^\n+/, "");
+  return `${sidecar.frontMatter}${bodyText}`;
 }
 
 function restoreReferenceSyntax(body: string, definitions: string[]): string {
@@ -65,5 +68,6 @@ function readFrontMatter(source: string): string {
   const block = source.slice(0, close + 4);
   if (!/^[A-Za-z0-9_-]+:\s/m.test(block)) return "";
   const after = source.slice(close + 4);
+  if (after.startsWith("\n\n")) return `${block}\n\n`;
   return after.startsWith("\n") ? `${block}\n` : block;
 }
