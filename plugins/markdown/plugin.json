@@ -1,0 +1,7 @@
+{
+  "id": "markdown",
+  "name": "Markdown 编辑",
+  "version": "0.1.0",
+  "description": "Markdown 所见即所得编辑",
+  "builtin": "markdown"
+}

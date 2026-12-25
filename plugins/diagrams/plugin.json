@@ -1,0 +1,7 @@
+{
+  "id": "diagrams",
+  "name": "图表",
+  "version": "0.1.0",
+  "description": "离线渲染 Mermaid 与 PlantUML",
+  "builtin": "diagrams"
+}

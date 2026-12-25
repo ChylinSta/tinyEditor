@@ -1,0 +1,15 @@
+theme: light
+imageFolder: assets
+plugins:
+  - id: host
+    plugin: host
+  - id: commands
+    plugin: commands
+  - id: shell
+    plugin: shell
+  - id: workspace
+    plugin: workspace
+  - id: settings
+    plugin: settings
+  - id: plugins
+    plugin: plugins

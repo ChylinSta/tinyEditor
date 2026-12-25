@@ -1,0 +1,7 @@
+{
+  "id": "html",
+  "name": "HTML 编辑",
+  "version": "0.1.0",
+  "description": "HTML 页面直接编辑",
+  "builtin": "html"
+}

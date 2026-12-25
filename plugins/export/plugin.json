@@ -1,0 +1,7 @@
+{
+  "id": "export",
+  "name": "导出",
+  "version": "0.1.0",
+  "description": "将 Markdown 导出为 HTML",
+  "builtin": "export"
+}

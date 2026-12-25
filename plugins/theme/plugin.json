@@ -1,0 +1,7 @@
+{
+  "id": "theme",
+  "name": "主题",
+  "version": "0.1.0",
+  "description": "浅色、深色、纸张主题和自定义 CSS",
+  "builtin": "theme"
+}

@@ -1,0 +1,7 @@
+{
+  "id": "toolbar",
+  "name": "工具栏",
+  "version": "0.1.0",
+  "description": "常用格式工具栏",
+  "builtin": "toolbar"
+}
