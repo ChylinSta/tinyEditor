@@ -253,6 +253,36 @@ function typeIntoEmptyHtml(source: string, text: string): string {
   });
 }
 
+function undoHtmlDeletes(source: string, offset: number, count: number, typed: string): string {
+  return editMarkdown(source, (editor) => {
+    const view = editor.view.dom.querySelector(".te-html-render");
+    if (!(view instanceof HTMLElement) || !placeHtmlCaret(view, offset)) return;
+    view.focus();
+    let caret = offset;
+    for (let index = 0; index < count; index += 1) {
+      const live = editor.view.dom.querySelector(".te-html-render");
+      if (!(live instanceof HTMLElement)) return;
+      live.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true }));
+      const previous = htmlTextPoint(live, caret - 1);
+      previous?.node.deleteData(previous.offset, 1);
+      caret -= 1;
+      placeHtmlCaret(live, caret);
+      live.dispatchEvent(new KeyboardEvent("keyup", { key: "Backspace", bubbles: true }));
+      live.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    }
+    const block = editor.view.dom.querySelector(".te-html-block");
+    block?.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+    const live = editor.view.dom.querySelector(".te-html-render");
+    if (!(live instanceof HTMLElement)) return;
+    const restored = htmlTextPoint(live, offset);
+    if (!restored) return;
+    restored.node.insertData(restored.offset, typed);
+    placeHtmlCaret(live, offset + typed.length);
+    live.dispatchEvent(new KeyboardEvent("keyup", { key: typed, bubbles: true }));
+    live.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  });
+}
+
 function undoHtmlDelete(source: string, offset: number, key: "Backspace" | "Delete", typed: string): string {
   return editMarkdown(source, (editor) => {
     const view = editor.view.dom.querySelector(".te-html-render");
@@ -762,6 +792,8 @@ Hello <span class="x">world</span>
     expect(undoHtmlDelete("<div>abca</div>\n", 2, "Backspace", "X")).toBe("<div>abXca</div>\n");
     expect(undoHtmlDelete("<div>hello <b>world</b></div>\n", 9, "Backspace", "X")).toBe("<div>hello <b>worXld</b></div>\n");
     expect(undoHtmlDelete("<div>hello</div>\n", 2, "Delete", "X")).toBe("<div>heXllo</div>\n");
+    expect(undoHtmlDeletes("<div>hello</div>\n", 5, 3, "X")).toBe("<div>helloX</div>\n");
+    expect(undoHtmlDeletes("<div>hello</div>\n", 5, 1, "X")).toBe("<div>helloX</div>\n");
     expect(deleteHtmlByKey("<div>hello <b>world</b></div>\n", "Backspace", true)).toBe("<div><b></b></div>\n");
     expect(deleteHtmlByKey("<div><p>one</p><p>two</p></div>\n", "Backspace", false, "two")).toBe(
       "<div><p>one</p><p></p></div>\n",

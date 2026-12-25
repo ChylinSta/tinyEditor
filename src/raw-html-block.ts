@@ -52,9 +52,25 @@ export const RawHtmlBlock = Node.create({
       const redoCarets: number[] = [];
       let pendingCaret: number | null = null;
       let historyMove: "undo" | "redo" | null = null;
+      let lastCommitAt = 0;
+      let lastCommitCaret: number | null = null;
       const rememberCaret = () => {
         const caret = htmlCaretOffset(dom);
         if (caret !== null) pendingCaret = caret;
+      };
+      const recordUndoCaret = (caret: number | null) => {
+        const now = Date.now();
+        const continuing =
+          lastCommitAt !== 0 &&
+          now - lastCommitAt <= 500 &&
+          pendingCaret !== null &&
+          lastCommitCaret !== null &&
+          pendingCaret === lastCommitCaret;
+        if (!continuing && pendingCaret !== null) undoCarets.push(pendingCaret);
+        lastCommitAt = now;
+        lastCommitCaret = caret;
+        redoCarets.length = 0;
+        pendingCaret = null;
       };
       const commit = () => {
         const pos = getPos();
@@ -70,24 +86,18 @@ export const RawHtmlBlock = Node.create({
         if (next === null) {
           const fallback = rendered ? fallbackRenderedHtml(raw, rendered) : null;
           if (fallback !== null) {
-            if (pendingCaret !== null) undoCarets.push(pendingCaret);
-            redoCarets.length = 0;
-            pendingCaret = null;
+            recordUndoCaret(caret);
             editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, raw: fallback }));
             restoreHtmlFocus(dom, caret);
             return;
           }
-          if (pendingCaret !== null) undoCarets.push(pendingCaret);
-          redoCarets.length = 0;
-          pendingCaret = null;
+          recordUndoCaret(caret);
           editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, source: true }));
           restoreHtmlFocus(dom, caret);
           return;
         }
         if (next === current.attrs.raw) return;
-        if (pendingCaret !== null) undoCarets.push(pendingCaret);
-        redoCarets.length = 0;
-        pendingCaret = null;
+        recordUndoCaret(caret);
         editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, raw: next }));
         restoreHtmlFocus(dom, caret);
       };
@@ -107,6 +117,8 @@ export const RawHtmlBlock = Node.create({
           if (event.shiftKey) editor.commands.redo();
           else editor.commands.undo();
           historyMove = null;
+          lastCommitAt = 0;
+          lastCommitCaret = null;
           return;
         }
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "y") {
@@ -114,6 +126,8 @@ export const RawHtmlBlock = Node.create({
           historyMove = "redo";
           editor.commands.redo();
           historyMove = null;
+          lastCommitAt = 0;
+          lastCommitCaret = null;
           return;
         }
         if (event.key === "Backspace" || event.key === "Delete" || event.key.length === 1) rememberCaret();
