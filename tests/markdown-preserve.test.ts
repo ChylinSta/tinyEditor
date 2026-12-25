@@ -421,6 +421,23 @@ function editRendered(source: string, search: string, replacement: string): stri
   });
 }
 
+function editRawHtmlSource(
+  source: string,
+  edit: (view: HTMLElement, editor: ReturnType<typeof createMarkdownEditor>) => void,
+): string {
+  return editMarkdown(source, (editor) => {
+    const view = editor.view.dom.querySelector(".te-raw-html");
+    if (!(view instanceof HTMLElement)) return;
+    view.focus();
+    edit(view, editor);
+  });
+}
+
+function commitRawHtml(view: HTMLElement, key: string): void {
+  view.dispatchEvent(new KeyboardEvent("keyup", { key, bubbles: true }));
+  view.dispatchEvent(new InputEvent("input", { bubbles: true }));
+}
+
 function editMarkdown(source: string, edit: (editor: ReturnType<typeof createMarkdownEditor>) => void): string {
   const host = document.createElement("div");
   document.body.appendChild(host);
@@ -843,6 +860,83 @@ Hello <span class="x">world</span>
       }),
     ).toBe("<div>hell</div>\n\n<div>world</div>\n");
     expect(undoHtmlDeletes("<div>hello</div>\n", 5, 1, "X")).toBe("<div>helloX</div>\n");
+    expect(editMarkdown("<!-- keep me\n", () => {})).toBe("<!-- keep me\n");
+    expect(
+      editRawHtmlSource("<!-- keep me\n", (view) => {
+        const text = view.firstChild;
+        if (!(text instanceof Text)) return;
+        text.insertData(text.data.length, "X");
+        commitRawHtml(view, "X");
+      }),
+    ).toBe("<!-- keep meX\n");
+    expect(
+      editRawHtmlSource("<!-- keep me\n", (view, editor) => {
+        const text = view.firstChild;
+        if (!(text instanceof Text)) return;
+        text.insertData(text.data.length, "X");
+        commitRawHtml(view, "X");
+        editor.view.dom.querySelector(".te-html-block")?.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }),
+        );
+        editor.view.dom.querySelector(".te-html-block")?.dispatchEvent(
+          new KeyboardEvent("keyup", { key: "z", ctrlKey: true, bubbles: true }),
+        );
+      }),
+    ).toBe("<!-- keep me\n");
+    expect(
+      editRawHtmlSource("<!-- keep me\n", (view) => {
+        const text = view.firstChild;
+        if (!(text instanceof Text)) return;
+        text.insertData(8, "X");
+        commitRawHtml(view, "X");
+      }),
+    ).toBe("<!-- keeXp me\n");
+    expect(
+      editRawHtmlSource("<!-- keep me\n", (view) => {
+        const text = view.firstChild;
+        if (!(text instanceof Text) || text.data.length === 0) return;
+        text.deleteData(text.data.length - 1, 1);
+        commitRawHtml(view, "Backspace");
+      }),
+    ).toBe("<!-- keep m\n");
+    expect(
+      editRawHtmlSource("<!-- keep me -->\n", (view) => {
+        const text = view.firstChild;
+        if (!(text instanceof Text) || text.data.length === 0) return;
+        text.deleteData(text.data.length - 1, 1);
+        commitRawHtml(view, "Backspace");
+      }),
+    ).toBe("<!-- keep me --\n");
+    expect(
+      editRawHtmlSource("<!-- keep me -->\n", (view, editor) => {
+        const text = view.firstChild;
+        if (!(text instanceof Text) || text.data.length === 0) return;
+        text.deleteData(text.data.length - 1, 1);
+        commitRawHtml(view, "Backspace");
+        editor.view.dom.querySelector(".te-html-block")?.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }),
+        );
+        editor.view.dom.querySelector(".te-html-block")?.dispatchEvent(
+          new KeyboardEvent("keyup", { key: "z", ctrlKey: true, bubbles: true }),
+        );
+      }),
+    ).toBe("<!-- keep me -->\n");
+    expect(
+      editRawHtmlSource("<!-- keep me -->\n", (view) => {
+        const text = view.firstChild;
+        if (!(text instanceof Text)) return;
+        text.insertData(8, "X");
+        commitRawHtml(view, "X");
+      }),
+    ).toBe("<!-- keeXp me -->\n");
+    expect(
+      editRawHtmlSource("<!-- keep me\n\n后一段\n", (view) => {
+        const text = view.firstChild;
+        if (!(text instanceof Text)) return;
+        text.insertData(text.data.length, "X");
+        commitRawHtml(view, "X");
+      }),
+    ).toBe("<!-- keep me\n\n后一段X\n");
     expect(deleteHtmlByKey("<div>hello <b>world</b></div>\n", "Backspace", true)).toBe("<div><b></b></div>\n");
     expect(deleteHtmlByKey("<div><p>one</p><p>two</p></div>\n", "Backspace", false, "two")).toBe(
       "<div><p>one</p><p></p></div>\n",

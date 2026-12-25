@@ -33,6 +33,7 @@ export const RawHtmlBlock = Node.create({
           if (/^<!--/.test(raw.trim()) && !raw.includes("-->")) {
             const label = document.createElement("div");
             label.className = "te-html-source-label";
+            label.contentEditable = "false";
             label.textContent = "注释源码";
             dom.appendChild(label);
           }
@@ -80,7 +81,7 @@ export const RawHtmlBlock = Node.create({
         const rendered = dom.querySelector(".te-html-render");
         const raw = String(current.attrs.raw ?? "");
         const caret = htmlCaretOffset(dom);
-        const next = source ? (dom.textContent ?? "") : rendered ? applyRenderedHtml(raw, rendered) : raw;
+        const next = source ? htmlBlockText(dom) : rendered ? applyRenderedHtml(raw, rendered) : raw;
         if (next === null) {
           const fallback = rendered ? fallbackRenderedHtml(raw, rendered) : null;
           if (fallback !== null) {
@@ -138,7 +139,7 @@ export const RawHtmlBlock = Node.create({
         ignoreMutation: () => true,
         update(updated) {
           if (updated.type.name !== "rawHtmlBlock") return false;
-          const beforeText = dom.textContent ?? "";
+          const beforeText = htmlBlockText(dom);
           const caret = htmlCaretOffset(dom);
           const hadFocus = caret !== null || dom.contains(document.activeElement);
           let restored = caret;
@@ -153,7 +154,7 @@ export const RawHtmlBlock = Node.create({
           if (hadFocus) {
             restoreHtmlFocus(
               dom,
-              historyMove ? restored : adjustHtmlCaret(beforeText, dom.textContent ?? "", caret),
+              historyMove ? restored : adjustHtmlCaret(beforeText, htmlBlockText(dom), caret),
             );
           }
           return true;
@@ -450,6 +451,11 @@ function adjustHtmlCaret(before: string, after: string, caret: number | null): n
   if (caret < prefix) return caret;
   if (caret > beforeEnd) return caret + (after.length - before.length);
   return afterEnd;
+}
+
+function htmlBlockText(dom: HTMLElement): string {
+  const view = dom.querySelector<HTMLElement>(".te-html-render, .te-raw-html");
+  return view?.textContent ?? "";
 }
 
 function htmlCaretOffset(dom: HTMLElement): number | null {
