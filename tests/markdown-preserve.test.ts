@@ -793,6 +793,55 @@ Hello <span class="x">world</span>
     expect(undoHtmlDelete("<div>hello <b>world</b></div>\n", 9, "Backspace", "X")).toBe("<div>hello <b>worXld</b></div>\n");
     expect(undoHtmlDelete("<div>hello</div>\n", 2, "Delete", "X")).toBe("<div>heXllo</div>\n");
     expect(undoHtmlDeletes("<div>hello</div>\n", 5, 3, "X")).toBe("<div>helloX</div>\n");
+    expect(
+      editMarkdown("<div>hello</div>\n", (editor) => {
+        const view = editor.view.dom.querySelector(".te-html-render");
+        if (!(view instanceof HTMLElement) || !placeHtmlCaret(view, 5)) return;
+        view.focus();
+        view.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true }));
+        htmlTextPoint(view, 4)?.node.deleteData(4, 1);
+        placeHtmlCaret(view, 4);
+        view.dispatchEvent(new KeyboardEvent("keyup", { key: "Backspace", bubbles: true }));
+        view.dispatchEvent(new InputEvent("input", { bubbles: true }));
+        const moved = editor.view.dom.querySelector(".te-html-render");
+        if (!(moved instanceof HTMLElement) || !placeHtmlCaret(moved, 3)) return;
+        moved.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true }));
+        htmlTextPoint(moved, 2)?.node.deleteData(2, 1);
+        placeHtmlCaret(moved, 2);
+        moved.dispatchEvent(new KeyboardEvent("keyup", { key: "Backspace", bubbles: true }));
+        moved.dispatchEvent(new InputEvent("input", { bubbles: true }));
+        editor.view.dom.querySelector(".te-html-block")?.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+        const live = editor.view.dom.querySelector(".te-html-render");
+        if (!(live instanceof HTMLElement)) return;
+        htmlTextPoint(live, 5)?.node.insertData(5, "X");
+        placeHtmlCaret(live, 6);
+        live.dispatchEvent(new KeyboardEvent("keyup", { key: "X", bubbles: true }));
+        live.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      }),
+    ).toBe("<div>helloX</div>\n");
+    expect(
+      editMarkdown("<div>hello</div>\n\n<div>world</div>\n", (editor) => {
+        const views = [...editor.view.dom.querySelectorAll(".te-html-render")];
+        const first = views[0];
+        const second = views[1];
+        if (!(first instanceof HTMLElement) || !(second instanceof HTMLElement)) return;
+        placeHtmlCaret(first, 5);
+        first.focus();
+        first.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true }));
+        htmlTextPoint(first, 4)?.node.deleteData(4, 1);
+        first.dispatchEvent(new KeyboardEvent("keyup", { key: "Backspace", bubbles: true }));
+        first.dispatchEvent(new InputEvent("input", { bubbles: true }));
+        const next = editor.view.dom.querySelectorAll(".te-html-render")[1];
+        if (!(next instanceof HTMLElement)) return;
+        placeHtmlCaret(next, 5);
+        next.focus();
+        next.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true }));
+        htmlTextPoint(next, 4)?.node.deleteData(4, 1);
+        next.dispatchEvent(new KeyboardEvent("keyup", { key: "Backspace", bubbles: true }));
+        next.dispatchEvent(new InputEvent("input", { bubbles: true }));
+        editor.commands.undo();
+      }),
+    ).toBe("<div>hell</div>\n\n<div>world</div>\n");
     expect(undoHtmlDeletes("<div>hello</div>\n", 5, 1, "X")).toBe("<div>helloX</div>\n");
     expect(deleteHtmlByKey("<div>hello <b>world</b></div>\n", "Backspace", true)).toBe("<div><b></b></div>\n");
     expect(deleteHtmlByKey("<div><p>one</p><p>two</p></div>\n", "Backspace", false, "two")).toBe(

@@ -1,4 +1,7 @@
 import { Node } from "@tiptap/core";
+import { closeHistory, undoDepth } from "@tiptap/pm/history";
+
+let lastHtmlCommitDom: HTMLElement | null = null;
 
 const TYPE6 =
   /^(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|section|source|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)$/i;
@@ -52,25 +55,20 @@ export const RawHtmlBlock = Node.create({
       const redoCarets: number[] = [];
       let pendingCaret: number | null = null;
       let historyMove: "undo" | "redo" | null = null;
-      let lastCommitAt = 0;
-      let lastCommitCaret: number | null = null;
       const rememberCaret = () => {
         const caret = htmlCaretOffset(dom);
         if (caret !== null) pendingCaret = caret;
       };
-      const recordUndoCaret = (caret: number | null) => {
-        const now = Date.now();
-        const continuing =
-          lastCommitAt !== 0 &&
-          now - lastCommitAt <= 500 &&
-          pendingCaret !== null &&
-          lastCommitCaret !== null &&
-          pendingCaret === lastCommitCaret;
-        if (!continuing && pendingCaret !== null) undoCarets.push(pendingCaret);
-        lastCommitAt = now;
-        lastCommitCaret = caret;
+      const commitMarkup = (pos: number, attrs: Record<string, unknown>) => {
+        if (lastHtmlCommitDom && lastHtmlCommitDom !== dom) {
+          editor.view.dispatch(closeHistory(editor.state.tr));
+        }
+        const depth = undoDepth(editor.state);
+        editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, attrs));
+        if (pendingCaret !== null && undoDepth(editor.state) > depth) undoCarets.push(pendingCaret);
         redoCarets.length = 0;
         pendingCaret = null;
+        lastHtmlCommitDom = dom;
       };
       const commit = () => {
         const pos = getPos();
@@ -86,19 +84,16 @@ export const RawHtmlBlock = Node.create({
         if (next === null) {
           const fallback = rendered ? fallbackRenderedHtml(raw, rendered) : null;
           if (fallback !== null) {
-            recordUndoCaret(caret);
-            editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, raw: fallback }));
+            commitMarkup(pos, { ...current.attrs, raw: fallback });
             restoreHtmlFocus(dom, caret);
             return;
           }
-          recordUndoCaret(caret);
-          editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, source: true }));
+          commitMarkup(pos, { ...current.attrs, source: true });
           restoreHtmlFocus(dom, caret);
           return;
         }
         if (next === current.attrs.raw) return;
-        recordUndoCaret(caret);
-        editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, raw: next }));
+        commitMarkup(pos, { ...current.attrs, raw: next });
         restoreHtmlFocus(dom, caret);
       };
       dom.addEventListener("beforeinput", rememberCaret);
@@ -117,8 +112,6 @@ export const RawHtmlBlock = Node.create({
           if (event.shiftKey) editor.commands.redo();
           else editor.commands.undo();
           historyMove = null;
-          lastCommitAt = 0;
-          lastCommitCaret = null;
           return;
         }
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "y") {
@@ -126,8 +119,6 @@ export const RawHtmlBlock = Node.create({
           historyMove = "redo";
           editor.commands.redo();
           historyMove = null;
-          lastCommitAt = 0;
-          lastCommitCaret = null;
           return;
         }
         if (event.key === "Backspace" || event.key === "Delete" || event.key.length === 1) rememberCaret();
