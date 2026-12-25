@@ -48,6 +48,14 @@ export const RawHtmlBlock = Node.create({
         dom.appendChild(view);
       };
       paint(String(node.attrs.raw ?? ""), Boolean(node.attrs.source));
+      const undoCarets: number[] = [];
+      const redoCarets: number[] = [];
+      let pendingCaret: number | null = null;
+      let historyMove: "undo" | "redo" | null = null;
+      const rememberCaret = () => {
+        const caret = htmlCaretOffset(dom);
+        if (caret !== null) pendingCaret = caret;
+      };
       const commit = () => {
         const pos = getPos();
         if (typeof pos !== "number") return;
@@ -62,18 +70,28 @@ export const RawHtmlBlock = Node.create({
         if (next === null) {
           const fallback = rendered ? fallbackRenderedHtml(raw, rendered) : null;
           if (fallback !== null) {
+            if (pendingCaret !== null) undoCarets.push(pendingCaret);
+            redoCarets.length = 0;
+            pendingCaret = null;
             editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, raw: fallback }));
             restoreHtmlFocus(dom, caret);
             return;
           }
+          if (pendingCaret !== null) undoCarets.push(pendingCaret);
+          redoCarets.length = 0;
+          pendingCaret = null;
           editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, source: true }));
           restoreHtmlFocus(dom, caret);
           return;
         }
         if (next === current.attrs.raw) return;
+        if (pendingCaret !== null) undoCarets.push(pendingCaret);
+        redoCarets.length = 0;
+        pendingCaret = null;
         editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, raw: next }));
         restoreHtmlFocus(dom, caret);
       };
+      dom.addEventListener("beforeinput", rememberCaret);
       dom.addEventListener("mousedown", (event) => {
         const view = dom.querySelector<HTMLElement>(".te-html-render, .te-raw-html");
         if (!view || !(event.target instanceof Element) || view.contains(event.target)) return;
@@ -85,9 +103,20 @@ export const RawHtmlBlock = Node.create({
       dom.addEventListener("keydown", (event) => {
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
           event.preventDefault();
+          historyMove = event.shiftKey ? "redo" : "undo";
           if (event.shiftKey) editor.commands.redo();
           else editor.commands.undo();
+          historyMove = null;
+          return;
         }
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "y") {
+          event.preventDefault();
+          historyMove = "redo";
+          editor.commands.redo();
+          historyMove = null;
+          return;
+        }
+        if (event.key === "Backspace" || event.key === "Delete" || event.key.length === 1) rememberCaret();
       });
       dom.addEventListener("dblclick", () => {
         const pos = getPos();
@@ -107,8 +136,21 @@ export const RawHtmlBlock = Node.create({
           const beforeText = dom.textContent ?? "";
           const caret = htmlCaretOffset(dom);
           const hadFocus = caret !== null || dom.contains(document.activeElement);
+          let restored = caret;
+          if (historyMove === "undo") {
+            if (caret !== null) redoCarets.push(caret);
+            restored = undoCarets.pop() ?? caret;
+          } else if (historyMove === "redo") {
+            if (caret !== null) undoCarets.push(caret);
+            restored = redoCarets.pop() ?? caret;
+          }
           paint(String(updated.attrs.raw ?? ""), Boolean(updated.attrs.source));
-          if (hadFocus) restoreHtmlFocus(dom, adjustHtmlCaret(beforeText, dom.textContent ?? "", caret));
+          if (hadFocus) {
+            restoreHtmlFocus(
+              dom,
+              historyMove ? restored : adjustHtmlCaret(beforeText, dom.textContent ?? "", caret),
+            );
+          }
           return true;
         },
       };
