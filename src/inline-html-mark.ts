@@ -62,13 +62,15 @@ export const InlineHtmlMark = Mark.create({
             if (start < end) tr = tr.addMark(start, end, item.mark);
           });
           tr = tr.setMeta(rewriteKey, mappedAll ? null : pending);
+          tr = tr.setMeta("addToHistory", false);
           return tr;
         },
       }),
       new Plugin({
         appendTransaction(transactions, _oldState, newState) {
           if (!transactions.some((transaction) => transaction.docChanged)) return null;
-          return reorderInlineHtmlMarks(newState);
+          const tr = reorderInlineHtmlMarks(newState);
+          return tr ? tr.setMeta("addToHistory", false) : null;
         },
       }),
     ];

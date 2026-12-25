@@ -665,6 +665,35 @@ Hello <span class="x">world</span>
     expect(deleteHtmlByKey("<div>hello</div>\n", "Backspace", true)).toBe("<div></div>\n");
     expect(deleteHtmlByKey("<div>hello</div>\n", "Delete", true)).toBe("<div></div>\n");
     expect(deleteHtmlByKey("<div>hello</div>\n", "Backspace", false)).toBe("<div>hell</div>\n");
+    expect(
+      editMarkdown("<div>hello</div>\n", (editor) => {
+        const view = editor.view.dom.querySelector(".te-html-render");
+        if (!(view instanceof HTMLElement)) return;
+        const text = view.querySelector("div")?.firstChild;
+        if (!text) return;
+        const selection = window.getSelection();
+        const range = document.createRange();
+        range.setStart(text, Math.max(0, (text.textContent ?? "").length - 1));
+        range.setEnd(text, (text.textContent ?? "").length);
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        view.focus();
+        range.deleteContents();
+        view.dispatchEvent(new KeyboardEvent("keyup", { key: "Backspace", bubbles: true }));
+        view.dispatchEvent(new InputEvent("input", { bubbles: true }));
+        editor.commands.undo();
+        const live = editor.view.dom.querySelector(".te-html-render");
+        const restoredSelection = window.getSelection();
+        const restoredRange = restoredSelection?.rangeCount ? restoredSelection.getRangeAt(0) : null;
+        const prefix = restoredRange?.cloneRange();
+        if (live && prefix && restoredRange) {
+          prefix.selectNodeContents(live);
+          prefix.setEnd(restoredRange.startContainer, restoredRange.startOffset);
+          expect(live.textContent).toBe("hello");
+          expect(prefix.toString().length).toBe(5);
+        }
+      }),
+    ).toBe("<div>hello</div>\n");
     expect(deleteHtmlByKey("<div>hello <b>world</b></div>\n", "Backspace", true)).toBe("<div><b></b></div>\n");
     expect(deleteHtmlByKey("<div><p>one</p><p>two</p></div>\n", "Backspace", false, "two")).toBe(
       "<div><p>one</p><p></p></div>\n",
@@ -719,8 +748,10 @@ Hello <span class="x">world</span>
         editor.commands.undo();
         editor.commands.undo();
         editor.commands.redo();
+        const redoCursor = editor.state.selection.from;
+        editor.view.dispatch(editor.state.tr.insertText("Q", redoCursor, redoCursor));
       }),
-    ).toBe('Hello <span class="x">WORLD</span> EXTRA\n');
+    ).toBe('Hello <span class="x">WORLD</span> EXTRAQ\n');
     expect(
       editMarkdown("Hello <b>world</b> extra\n", (editor) => {
         typeAcross(editor, "world extra", "WORLD EXTRA");

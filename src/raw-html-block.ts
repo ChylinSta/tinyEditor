@@ -104,10 +104,11 @@ export const RawHtmlBlock = Node.create({
         ignoreMutation: () => true,
         update(updated) {
           if (updated.type.name !== "rawHtmlBlock") return false;
+          const beforeText = dom.textContent ?? "";
           const caret = htmlCaretOffset(dom);
           const hadFocus = caret !== null || dom.contains(document.activeElement);
           paint(String(updated.attrs.raw ?? ""), Boolean(updated.attrs.source));
-          if (hadFocus) restoreHtmlFocus(dom, caret);
+          if (hadFocus) restoreHtmlFocus(dom, adjustHtmlCaret(beforeText, dom.textContent ?? "", caret));
           return true;
         },
       };
@@ -387,6 +388,21 @@ function ensureEditableCaret(view: HTMLElement): void {
   const br = document.createElement("br");
   br.setAttribute("data-te-caret", "true");
   host.appendChild(br);
+}
+
+function adjustHtmlCaret(before: string, after: string, caret: number | null): number | null {
+  if (caret === null || before === after) return caret;
+  let prefix = 0;
+  while (prefix < before.length && prefix < after.length && before[prefix] === after[prefix]) prefix += 1;
+  let beforeEnd = before.length;
+  let afterEnd = after.length;
+  while (beforeEnd > prefix && afterEnd > prefix && before[beforeEnd - 1] === after[afterEnd - 1]) {
+    beforeEnd -= 1;
+    afterEnd -= 1;
+  }
+  if (caret < prefix) return caret;
+  if (caret > beforeEnd) return caret + (after.length - before.length);
+  return afterEnd;
 }
 
 function htmlCaretOffset(dom: HTMLElement): number | null {
